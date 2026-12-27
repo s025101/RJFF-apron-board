@@ -36,13 +36,13 @@ logger.info(
 )
 
 BASE_DIR = Path(__file__).resolve().parent
-CACHE_TTL_SEC = int(os.getenv("FR24_CACHE_TTL_SEC", "120"))
+CACHE_TTL_SEC = int(os.getenv("FR24_CACHE_TTL_SEC", "180"))
+RATE_LIMIT_COOLDOWN_SEC = int(os.getenv("FR24_429_COOLDOWN_SEC", "120"))
 
 # 福岡空港（RJFF）周辺 bounds: "y1,y2,x1,x2" (北, 南, 西, 東)
 RJFF_BOUNDS = os.getenv("RJFF_BOUNDS", "33.85,33.30,130.15,130.75")
 REQUIRE_FUK_ROUTE = os.getenv("RJFF_REQUIRE_FUK_ROUTE", "0") == "1"
 
-# IATA 3レター国内線空港コード判定用（必要に応じて追記）
 DOMESTIC_IATA_CODES = {
     "AKJ", "AOJ", "ASJ", "AXT", "CTS", "FKS", "FSZ", "FUK", "GAJ", "HAC",
     "HKD", "HND", "IBR", "ISG", "ITM", "IWJ", "IWK", "IZO", "KCZ", "KIX",
@@ -54,8 +54,8 @@ DOMESTIC_IATA_CODES = {
 app = FastAPI(title="RJFF / FUK Gate Map API")
 fr_api = FlightRadar24API() if FlightRadar24API is not None else None
 
-# bounds 単位の共有キャッシュ: bounds -> (timestamp, flights_list, warning_or_None)
-_bounds_cache: dict[str, tuple[float, list[Any], str | None]] = {}
+# bounds 単位の共有キャッシュ: bounds -> (timestamp, flights_list, warning_or_None, cooldown_until)
+_bounds_cache: dict[str, tuple[float, list[Any], str | None, float]] = {}
 
 
 def _is_domestic_code(code: str) -> bool:
@@ -90,8 +90,15 @@ def _determine_status(orig: str, dest: str, gspeed: int) -> str:
 def _fetch_flights_cached(bounds: str) -> tuple[list[Any], str | None, bool]:
     now = time.time()
     cached = _bounds_cache.get(bounds)
-    if cached and (now - cached[0]) <= CACHE_TTL_SEC:
-        return cached[1], cached[2], False
+
+    if cached:
+        ts, flights, prev_warn, cooldown_until = cached
+        if (now - ts) <= CACHE_TTL_SEC and prev_warn is None:
+            return flights, None, False
+        if now < cooldown_until:
+            remain = int(cooldown_until - now)
+            msg = prev_warn or f"Rate limited; cooling down ({remain}s left)"
+            return flights, msg, True
 
     if fr_api is None:
         warning = f"Import failed: {FR24_IMPORT_ERROR}"
@@ -101,27 +108,25 @@ def _fetch_flights_cached(bounds: str) -> tuple[list[Any], str | None, bool]:
 
     try:
         flights = fr_api.get_flights(bounds=bounds) or []
-        _bounds_cache[bounds] = (now, flights, None)
+        _bounds_cache[bounds] = (now, flights, None, 0.0)
         return flights, None, False
     except Exception as e:
+        err_text = str(e)
+        is_429 = "429" in err_text
+        cooldown = now + (RATE_LIMIT_COOLDOWN_SEC if is_429 else 30)
         warning = f"FlightRadarAPI error: {e}"
         logger.exception("get_flights failed for bounds=%s", bounds)
-        if cached:
-            _bounds_cache[bounds] = (cached[0], cached[1], warning)
-            return cached[1], warning, True
-        return [], warning, True
+        prev_flights = cached[1] if cached else []
+        _bounds_cache[bounds] = (cached[0] if cached else now, prev_flights, warning, cooldown)
+        return prev_flights, warning, True
 
 
-def _html_response(primary: str, fallback: str = "fuk-all-gates.html") -> FileResponse:
-    primary_path = BASE_DIR / primary
-    if primary_path.exists():
-        return FileResponse(primary_path)
-
-    fallback_path = BASE_DIR / fallback
-    if fallback_path.exists():
-        return FileResponse(fallback_path)
-
-    raise HTTPException(status_code=404, detail=f"{primary} not found")
+def _html_response(*candidates: str) -> FileResponse:
+    for name in candidates:
+        path = BASE_DIR / name
+        if path.exists():
+            return FileResponse(path)
+    raise HTTPException(status_code=404, detail=f"HTML not found: {', '.join(candidates)}")
 
 
 @app.get("/api/health")
@@ -134,22 +139,23 @@ def health() -> dict[str, Any]:
         "bounds": RJFF_BOUNDS,
         "require_fuk_route": REQUIRE_FUK_ROUTE,
         "cache_ttl_sec": CACHE_TTL_SEC,
+        "cooldown_sec": RATE_LIMIT_COOLDOWN_SEC,
     }
 
 
 @app.get("/")
-def serve_dom() -> FileResponse:
-    return _html_response("fuk-dom-gates.html")
+def serve_root() -> FileResponse:
+    return _html_response("fuk-all-gates.html", "fuk-dom-gates.html")
 
 
 @app.get("/intl")
 def serve_intl() -> FileResponse:
-    return _html_response("fuk-intl-gates.html")
+    return _html_response("fuk-all-gates.html", "fuk-intl-gates.html")
 
 
 @app.get("/all")
 def serve_all() -> FileResponse:
-    return _html_response("fuk-all-gates.html")
+    return _html_response("fuk-all-gates.html", "fuk-dom-gates.html")
 
 
 @app.get("/api/gates/{terminal}")
@@ -221,6 +227,8 @@ def gates_feed(terminal: str) -> JSONResponse:
             "flight": item["flight"],
             "aircraft": f"{item['type']} ({item['reg']})".strip(),
             "route": f"{item['orig'] or '?'} → {item['dest'] or '?'}",
+            "alt": item["alt"],
+            "gspeed": item["gspeed"],
             "estimated": True,
         }
 
