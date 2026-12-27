@@ -104,6 +104,8 @@ def gates_feed(terminal: str) -> JSONResponse:
         empty_payload = {
             "terminal": term,
             "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
+            "raw_count": 0,
+            "skipped": {"wrong_terminal": 0, "alt_or_speed": 0},
             "nearby_count": 0,
             "assignments": {},
             "nearby": [],
@@ -112,7 +114,12 @@ def gates_feed(terminal: str) -> JSONResponse:
         }
         return JSONResponse(empty_payload)
 
+    skipped = {
+        "wrong_terminal": 0,
+        "alt_or_speed": 0,
+    }
     nearby: list[dict[str, Any]] = []
+
     for f in flights:
         try:
             alt = int(getattr(f, "altitude", 0) or 0)
@@ -128,20 +135,25 @@ def gates_feed(terminal: str) -> JSONResponse:
         is_intl = _is_intl_flight(orig, dest)
 
         if term == "intl" and not is_intl and (orig or dest):
+            skipped["wrong_terminal"] += 1
             continue
         if term == "dom" and is_intl and (orig or dest):
+            skipped["wrong_terminal"] += 1
             continue
 
-        if alt <= 3500 or gspeed <= 60:
-            nearby.append({
-                "flight": getattr(f, "callsign", None) or getattr(f, "number", None) or "N/A",
-                "reg": getattr(f, "registration", "") or "",
-                "type": getattr(f, "aircraft_code", "") or "",
-                "orig": orig,
-                "dest": dest,
-                "alt": alt,
-                "gspeed": gspeed,
-            })
+        if not (alt <= 3500 or gspeed <= 60):
+            skipped["alt_or_speed"] += 1
+            continue
+
+        nearby.append({
+            "flight": getattr(f, "callsign", None) or getattr(f, "number", None) or "N/A",
+            "reg": getattr(f, "registration", "") or "",
+            "type": getattr(f, "aircraft_code", "") or "",
+            "orig": orig,
+            "dest": dest,
+            "alt": alt,
+            "gspeed": gspeed,
+        })
 
     pool = (
         ["53", "54", "55", "56", "57", "58", "59", "47"]
@@ -162,6 +174,8 @@ def gates_feed(terminal: str) -> JSONResponse:
     payload: dict[str, Any] = {
         "terminal": term,
         "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
+        "raw_count": len(flights),
+        "skipped": skipped,
         "nearby_count": len(nearby),
         "assignments": assignments,
         "nearby": nearby,
