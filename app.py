@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
-from FlightRadarAPI import FlightRadar24API
+from FlightRadar24 import FlightRadar24API
 
 BASE_DIR = Path(__file__).resolve().parent
 CACHE_TTL_SEC = int(os.getenv("FR24_CACHE_TTL_SEC", "120"))
