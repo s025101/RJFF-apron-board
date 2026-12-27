@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>FUK / RJFF 空港全体スポットマップ（DOM + INTL）</title>
+<style>
+  :root {
+    --bg: #0b1017; --panel: #131b26; --panel-2: #192433; --border: #2a3a4f;
+    --text: #e6eef8; --muted: #8fa3bc; --accent: #38bdf8;
+    --ok: #22c55e; --warn: #f59e0b; --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: ui-sans-serif, system-ui, -apple-system, sans-serif;
+    display: flex; flex-direction: column; min-height: 100vh;
+  }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 10px; padding: 12px 18px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  button, select {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+  }
+  button.active { border-color: var(--accent); background: rgba(56,189,248,0.2); }
+  main { display: grid; grid-template-columns: 1fr 310px; gap: 12px; padding: 12px; flex: 1; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .map-card {
+    position: relative; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 12px; overflow: hidden; min-height: 540px;
+  }
+  .toolbar {
+    position: absolute; top: 10px; left: 10px; z-index: 10; display: flex; gap: 6px; flex-wrap: wrap;
+    background: rgba(11,16,23,0.85); padding: 6px; border-radius: 10px; border: 1px solid var(--border);
+  }
+  .viewport { width: 100%; height: 100%; min-height: 540px; overflow: hidden; position: relative; cursor: grab; }
+  .canvas { position: relative; width: 2000px; height: 680px; transform-origin: 0 0; }
+  .apron-svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+  .gate {
+    position: absolute; transform: translate(-50%, -50%); min-width: 40px; padding: 4px 6px;
+    border-radius: 8px; background: rgba(19,27,38,0.94); border: 1.5px solid #475d78;
+    font-size: 10px; text-align: center; cursor: pointer; user-select: none; z-index: 3;
+  }
+  .gate.sub { min-width: 32px; font-size: 9px; border-style: dashed; }
+  .gate.occupied { border-color: var(--ok); background: rgba(20,56,38,0.94); }
+  .gate.arriving { border-color: var(--warn); background: rgba(66,46,14,0.94); }
+  .gate.selected { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); z-index: 7; }
+  .sidebar { display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+  .kv { display: grid; grid-template-columns: 90px 1fr; gap: 6px 8px; font-size: 12px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  textarea {
+    width: 100%; height: 110px; margin-top: 8px; background: var(--bg); color: var(--text);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 11px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div><strong>RJFF / FUK 空港全体スポットマップ</strong> <span class="mono" style="color:var(--muted);font-size:12px;">EAST (DOM) + WEST (INTL)</span></div>
+  <div class="controls">
+    <span id="statusText" style="font-size:12px;color:var(--muted);">デモデータ表示中</span>
+    <select id="sourceMode">
+      <option value="demo">デモデータ</option>
+      <option value="all">FR24 API (DOM+INTL)</option>
+      <option value="dom">FR24 API (DOM)</option>
+      <option value="intl">FR24 API (INTL)</option>
+    </select>
+    <button id="refreshBtn">更新</button>
+    <button id="editBtn">座標編集モード</button>
+    <button id="exportBtn">座標JSON出力</button>
+  </div>
+</header>
+<main>
+  <section class="map-card">
+    <div class="toolbar">
+      <button id="focusAll">全体（AIP風）</button>
+      <button id="focusDom">国内線フォーカス</button>
+      <button id="focusIntl">国際線フォーカス</button>
+      <button id="zoomReset">リセット</button>
+    </div>
+    <div class="viewport" id="viewport">
+      <div class="canvas" id="canvas">
+        <svg class="apron-svg" viewBox="0 0 2000 680">
+          <rect x="0" y="38" width="2000" height="36" fill="#1e293b" stroke="#334155"/>
+          <text x="20" y="61" fill="#94a3b8" font-size="13" font-weight="700">RWY 16/34 (2800m)</text>
+          <rect x="0" y="140" width="2000" height="24" fill="#172231" stroke="#2a3a4f"/>
+          <text x="20" y="156" fill="#64748b" font-size="11">PARALLEL TAXIWAY</text>
+          <rect x="90" y="210" width="930" height="295" rx="8" fill="rgba(30,41,59,0.5)" stroke="#475569"/>
+          <text x="555" y="236" fill="#94a3b8" font-size="13" text-anchor="middle">WEST APRON (INTL 47-59 / L1-L3)</text>
+          <rect x="1080" y="210" width="840" height="295" rx="8" fill="rgba(30,41,59,0.5)" stroke="#475569"/>
+          <text x="1500" y="236" fill="#94a3b8" font-size="13" text-anchor="middle">EAST APRON (DOM)</text>
+          <rect x="640" y="535" width="260" height="62" rx="6" fill="#243447" stroke="#38bdf8"/>
+          <text x="770" y="571" fill="#e0f2fe" font-size="13" text-anchor="middle">INTL TERMINAL</text>
+          <rect x="1220" y="535" width="560" height="62" rx="6" fill="#243447" stroke="#38bdf8"/>
+          <text x="1500" y="571" fill="#e0f2fe" font-size="13" text-anchor="middle">DOMESTIC TERMINAL</text>
+        </svg>
+        <div id="gatesLayer"></div>
+      </div>
+    </div>
+  </section>
+  <aside class="sidebar">
+    <div class="card">
+      <div class="kv">
+        <div style="color:var(--muted)">スポット</div><div class="mono" id="dGate">-</div>
+        <div style="color:var(--muted)">エリア</div><div id="dArea">-</div>
+        <div style="color:var(--muted)">状態</div><div id="dStatus">-</div>
+        <div style="color:var(--muted)">便名</div><div class="mono" id="dFlight">-</div>
+        <div style="color:var(--muted)">機材</div><div class="mono" id="dAircraft">-</div>
+        <div style="color:var(--muted)">座標</div><div class="mono" id="dCoords">-</div>
+      </div>
+      <textarea id="exportArea" placeholder="座標JSON出力エリア" readonly></textarea>
+    </div>
+  </aside>
+</main>
+<script>
+const INTL_IDS = ["47","48R","48","48L","49R","49","49L","50R","50","50L","51R","51","51L","52R","52","52L","53","54","55","56","57","58","59","L3","L2","L1"];
+const DOM_IDS = ["1","2","3","4","5","6","7","8","9","10","11","12","13","14","15","16","17","18","19","20"];
+const DEFAULT_GATES = [
+  ...INTL_IDS.map((id, i) => ({
+    id, area: "intl", kind: id.endsWith("R") || id.endsWith("L") ? "sub" : "main",
+    x: id.startsWith("L") ? 985 : 155 + i * 33,
+    y: id === "L3" ? 340 : id === "L2" ? 380 : id === "L1" ? 420 : (id.endsWith("R") || id.endsWith("L") ? 345 : 410)
+  })),
+  ...DOM_IDS.map((id, i) => ({
+    id, area: "dom", kind: "main",
+    x: 1140 + i * 38, y: 410
+  }))
+];
+const DEMO = {
+  "54": { status: "occupied", flight: "SQ656", aircraft: "A359" },
+  "56": { status: "occupied", flight: "CX510", aircraft: "A333" },
+  "3":  { status: "occupied", flight: "JL308", aircraft: "A359" },
+  "7":  { status: "arriving", flight: "NH254", aircraft: "B788" }
+};
+let gates = JSON.parse(JSON.stringify(DEFAULT_GATES));
+let assignments = { ...DEMO };
+let selectedId = "54", editMode = false, scale = 0.65, panX = 0, panY = 0;
+const viewport = document.getElementById("viewport");
+const canvas = document.getElementById("canvas");
+const gatesLayer = document.getElementById("gatesLayer");
+
+function applyTransform() { canvas.style.transform = `translate(${panX}px,${panY}px) scale(${scale})`; }
+function setView(s, x, y) { scale = s; panX = x; panY = y; applyTransform(); }
+
+function updateDetail() {
+  const g = gates.find(x => x.id === selectedId);
+  if (!g) return;
+  const info = assignments[g.id] || { status: "empty" };
+  dGate.textContent = g.id; dArea.textContent = g.area.toUpperCase();
+  dStatus.textContent = info.status || "empty"; dFlight.textContent = info.flight || "-";
+  dAircraft.textContent = info.aircraft || "-"; dCoords.textContent = `${g.x}, ${g.y}`;
+}
+
+function render() {
+  gatesLayer.innerHTML = "";
+  for (const g of gates) {
+    const info = assignments[g.id] || { status: "empty" };
+    const el = document.createElement("div");
+    el.className = `gate ${g.kind} ${info.status || "empty"} ${g.id === selectedId ? "selected" : ""}`;
+    el.style.left = `${g.x}px`; el.style.top = `${g.y}px`;
+    el.innerHTML = `<div><strong>${g.id}</strong></div><div style="font-size:8px;color:#cbd5e1;">${info.flight || ""}</div>`;
+    el.addEventListener("pointerdown", (ev) => {
+      ev.stopPropagation(); selectedId = g.id; updateDetail(); render();
+      if (!editMode) return;
+      const sx = ev.clientX, sy = ev.clientY, ox = g.x, oy = g.y;
+      const onMove = (m) => { g.x = Math.round(ox + (m.clientX - sx) / scale); g.y = Math.round(oy + (m.clientY - sy) / scale); el.style.left = `${g.x}px`; el.style.top = `${g.y}px`; updateDetail(); };
+      const onUp = () => { window.removeEventListener("pointermove", onMove); window.removeEventListener("pointerup", onUp); };
+      window.addEventListener("pointermove", onMove); window.addEventListener("pointerup", onUp);
+    });
+    gatesLayer.appendChild(el);
+  }
+  updateDetail();
+}
+
+async function loadData() {
+  const mode = sourceMode.value;
+  if (mode === "demo") { assignments = { ...DEMO }; statusText.textContent = "デモデータ表示中"; render(); return; }
+  statusText.textContent = "FR24 API 取得中...";
+  try {
+    if (mode === "all") {
+      const [r1, r2] = await Promise.all([fetch("/api/gates/dom"), fetch("/api/gates/intl")]);
+      const [d1, d2] = await Promise.all([r1.json(), r2.json()]);
+      assignments = { ...(d1.assignments || {}), ...(d2.assignments || {}) };
+      statusText.textContent = `FR24 同期済 (${d2.updated_at || "now"})`;
+    } else {
+      const r = await fetch(`/api/gates/${mode}`);
+      const d = await r.json();
+      assignments = d.assignments || {};
+      statusText.textContent = `FR24 同期済 (${d.updated_at || "now"})`;
+    }
+  } catch (e) { statusText.textContent = `APIエラー: ${e.message}`; }
+  render();
+}
+
+let panning = false, px = 0, py = 0;
+viewport.addEventListener("pointerdown", (e) => { panning = true; px = e.clientX - panX; py = e.clientY - panY; });
+window.addEventListener("pointermove", (e) => { if (!panning) return; panX = e.clientX - px; panY = e.clientY - py; applyTransform(); });
+window.addEventListener("pointerup", () => { panning = false; });
+viewport.addEventListener("wheel", (e) => { e.preventDefault(); scale = Math.min(2.2, Math.max(0.35, scale + (e.deltaY < 0 ? 0.1 : -0.1))); applyTransform(); }, { passive: false });
+
+focusAll.onclick = () => setView(0.62, 0, 0);
+focusDom.onclick = () => setView(1.05, -1080, -140);
+focusIntl.onclick = () => setView(1.05, -60, -140);
+zoomReset.onclick = () => setView(0.65, 0, 0);
+refreshBtn.onclick = loadData;
+sourceMode.onchange = loadData;
+editBtn.onclick = (e) => { editMode = !editMode; e.target.classList.toggle("active", editMode); };
+exportBtn.onclick = () => { exportArea.value = JSON.stringify(gates, null, 2); };
+applyTransform(); render();
+</script>
+</body>
+</html>
