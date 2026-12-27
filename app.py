@@ -12,7 +12,6 @@ BASE_DIR = Path(__file__).resolve().parent
 CACHE_TTL_SEC = int(os.getenv("FR24_CACHE_TTL_SEC", "120"))
 
 # 福岡空港（RJFF）周辺 bounds: "y1,y2,x1,x2" (北, 南, 西, 東)
-# FR24 feed.js は "北,南,西,東" 順
 RJFF_BOUNDS = "33.63,33.54,130.42,130.49"
 FR24_FEED_URL = "https://data-live.flightradar24.com/zones/fcgi/feed.js"
 FR24_HEADERS = {
@@ -160,4 +159,52 @@ def gates_feed(terminal: str) -> JSONResponse:
         except (TypeError, ValueError):
             alt = 0
         try:
-            gspeed = int(f.get
+            gspeed = int(f.get("gspeed") or 0)
+        except (TypeError, ValueError):
+            gspeed = 0
+
+        orig = str(f.get("orig") or "").strip().upper()
+        dest = str(f.get("dest") or "").strip().upper()
+        is_intl = _is_intl_flight(orig, dest)
+
+        if term == "intl" and not is_intl and (orig or dest):
+            continue
+        if term == "dom" and is_intl and (orig or dest):
+            continue
+
+        if alt <= 3500 or gspeed <= 60:
+            nearby.append({
+                "flight": str(f.get("flight") or "N/A"),
+                "reg": str(f.get("reg") or ""),
+                "type": str(f.get("type") or ""),
+                "orig": orig,
+                "dest": dest,
+                "alt": alt,
+                "gspeed": gspeed,
+            })
+
+    pool = (
+        ["53", "54", "55", "56", "57", "58", "59", "47"]
+        if term == "intl"
+        else ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+    )
+    assignments: dict[str, dict[str, Any]] = {}
+    for idx, item in enumerate(nearby[: len(pool)]):
+        gate_id = pool[idx]
+        assignments[gate_id] = {
+            "status": "occupied" if item["gspeed"] < 15 else "arriving",
+            "flight": item["flight"],
+            "aircraft": f"{item['type']} ({item['reg']})".strip(),
+            "route": f"{item['orig'] or '?'} → {item['dest'] or '?'}",
+            "estimated": True,
+        }
+
+    payload = {
+        "terminal": term,
+        "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
+        "nearby_count": len(nearby),
+        "assignments": assignments,
+        "nearby": nearby,
+    }
+    _cache[term] = (time.time(), payload)
+    return JSONResponse(payload)
