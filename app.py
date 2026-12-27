@@ -39,7 +39,8 @@ BASE_DIR = Path(__file__).resolve().parent
 CACHE_TTL_SEC = int(os.getenv("FR24_CACHE_TTL_SEC", "120"))
 
 # 福岡空港（RJFF）周辺 bounds: "y1,y2,x1,x2" (北, 南, 西, 東)
-RJFF_BOUNDS = "33.63,33.54,130.42,130.49"
+RJFF_BOUNDS = os.getenv("RJFF_BOUNDS", "33.85,33.30,130.15,130.75")
+REQUIRE_FUK_ROUTE = os.getenv("RJFF_REQUIRE_FUK_ROUTE", "0") == "1"
 
 # IATA 3レター国内線空港コード判定用（必要に応じて追記）
 DOMESTIC_IATA_CODES = {
@@ -52,7 +53,9 @@ DOMESTIC_IATA_CODES = {
 
 app = FastAPI(title="RJFF / FUK Gate Map API")
 fr_api = FlightRadar24API() if FlightRadar24API is not None else None
-_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+# bounds 単位の共有キャッシュ: bounds -> (timestamp, flights_list, warning_or_None)
+_bounds_cache: dict[str, tuple[float, list[Any], str | None]] = {}
 
 
 def _is_domestic_code(code: str) -> bool:
@@ -74,6 +77,41 @@ def _is_intl_flight(orig: str, dest: str) -> bool:
     return False
 
 
+def _determine_status(orig: str, dest: str, gspeed: int) -> str:
+    if gspeed < 15:
+        return "occupied"
+    if orig == "FUK":
+        return "departing"
+    if dest == "FUK":
+        return "arriving"
+    return "nearby"
+
+
+def _fetch_flights_cached(bounds: str) -> tuple[list[Any], str | None, bool]:
+    now = time.time()
+    cached = _bounds_cache.get(bounds)
+    if cached and (now - cached[0]) <= CACHE_TTL_SEC:
+        return cached[1], cached[2], False
+
+    if fr_api is None:
+        warning = f"Import failed: {FR24_IMPORT_ERROR}"
+        if cached:
+            return cached[1], warning, True
+        return [], warning, True
+
+    try:
+        flights = fr_api.get_flights(bounds=bounds) or []
+        _bounds_cache[bounds] = (now, flights, None)
+        return flights, None, False
+    except Exception as e:
+        warning = f"FlightRadarAPI error: {e}"
+        logger.exception("get_flights failed for bounds=%s", bounds)
+        if cached:
+            _bounds_cache[bounds] = (cached[0], cached[1], warning)
+            return cached[1], warning, True
+        return [], warning, True
+
+
 def _html_response(primary: str, fallback: str = "fuk-all-gates.html") -> FileResponse:
     primary_path = BASE_DIR / primary
     if primary_path.exists():
@@ -93,6 +131,8 @@ def health() -> dict[str, Any]:
         "provider": "FlightRadarAPI",
         "import_source": FR24_IMPORT_SOURCE,
         "import_error": FR24_IMPORT_ERROR,
+        "bounds": RJFF_BOUNDS,
+        "require_fuk_route": REQUIRE_FUK_ROUTE,
         "cache_ttl_sec": CACHE_TTL_SEC,
     }
 
@@ -118,46 +158,12 @@ def gates_feed(terminal: str) -> JSONResponse:
     if term not in ("dom", "intl"):
         raise HTTPException(status_code=400, detail="terminal must be 'dom' or 'intl'")
 
-    now = time.time()
-    cached = _cache.get(term)
-    if cached and (now - cached[0]) <= CACHE_TTL_SEC:
-        return JSONResponse(cached[1])
-
-    warning: str | None = None
-    flights: list[Any] = []
-
-    if fr_api is None:
-        warning = f"Import failed: {FR24_IMPORT_ERROR}"
-    else:
-        try:
-            flights = fr_api.get_flights(bounds=RJFF_BOUNDS) or []
-        except Exception as e:
-            warning = f"FlightRadarAPI error: {e}"
-            logger.exception("get_flights failed for terminal=%s", term)
-
-    if warning is not None:
-        if cached:
-            fallback_payload = dict(cached[1])
-            fallback_payload["warning"] = warning
-            fallback_payload["stale"] = True
-            return JSONResponse(fallback_payload)
-
-        empty_payload = {
-            "terminal": term,
-            "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
-            "raw_count": 0,
-            "skipped": {"wrong_terminal": 0, "alt_or_speed": 0},
-            "nearby_count": 0,
-            "assignments": {},
-            "nearby": [],
-            "warning": warning,
-            "stale": True,
-        }
-        return JSONResponse(empty_payload)
+    flights, warning, stale = _fetch_flights_cached(RJFF_BOUNDS)
 
     skipped = {
         "wrong_terminal": 0,
         "alt_or_speed": 0,
+        "not_fuk_route": 0,
     }
     nearby: list[dict[str, Any]] = []
 
@@ -173,6 +179,11 @@ def gates_feed(terminal: str) -> JSONResponse:
 
         orig = (getattr(f, "origin_airport_iata", "") or "").upper()
         dest = (getattr(f, "destination_airport_iata", "") or "").upper()
+
+        if REQUIRE_FUK_ROUTE and (orig or dest) and "FUK" not in (orig, dest):
+            skipped["not_fuk_route"] += 1
+            continue
+
         is_intl = _is_intl_flight(orig, dest)
 
         if term == "intl" and not is_intl and (orig or dest):
@@ -194,6 +205,7 @@ def gates_feed(terminal: str) -> JSONResponse:
             "dest": dest,
             "alt": alt,
             "gspeed": gspeed,
+            "status": _determine_status(orig, dest, gspeed),
         })
 
     pool = (
@@ -205,7 +217,7 @@ def gates_feed(terminal: str) -> JSONResponse:
     for idx, item in enumerate(nearby[: len(pool)]):
         gate_id = pool[idx]
         assignments[gate_id] = {
-            "status": "occupied" if item["gspeed"] < 15 else "arriving",
+            "status": item["status"],
             "flight": item["flight"],
             "aircraft": f"{item['type']} ({item['reg']})".strip(),
             "route": f"{item['orig'] or '?'} → {item['dest'] or '?'}",
@@ -215,12 +227,15 @@ def gates_feed(terminal: str) -> JSONResponse:
     payload: dict[str, Any] = {
         "terminal": term,
         "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
+        "bounds": RJFF_BOUNDS,
         "raw_count": len(flights),
         "skipped": skipped,
         "nearby_count": len(nearby),
         "assignments": assignments,
         "nearby": nearby,
-        "stale": False,
+        "stale": stale,
     }
-    _cache[term] = (now, payload)
+    if warning:
+        payload["warning"] = warning
+
     return JSONResponse(payload)
