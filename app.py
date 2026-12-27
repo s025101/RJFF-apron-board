@@ -1,4 +1,6 @@
+import logging
 import os
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -6,7 +8,32 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
-from FlightRadar24 import FlightRadar24API
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("rjff_board")
+
+FR24_IMPORT_SOURCE = "none"
+FR24_IMPORT_ERROR: str | None = None
+
+try:
+    from FlightRadar24 import FlightRadar24API  # type: ignore[import-not-found]
+    FR24_IMPORT_SOURCE = "FlightRadar24"
+except ImportError as exc_primary:
+    try:
+        from FlightRadarAPI import FlightRadar24API  # type: ignore[import-not-found]
+        FR24_IMPORT_SOURCE = "FlightRadarAPI"
+    except ImportError as exc_fallback:
+        FlightRadar24API = None  # type: ignore[assignment]
+        FR24_IMPORT_ERROR = (
+            f"FlightRadar24={exc_primary!r}; FlightRadarAPI={exc_fallback!r}"
+        )
+
+logger.info(
+    "Python=%s FR24_IMPORT_SOURCE=%s FR24_IMPORT_ERROR=%s",
+    sys.version.split()[0],
+    FR24_IMPORT_SOURCE,
+    FR24_IMPORT_ERROR,
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 CACHE_TTL_SEC = int(os.getenv("FR24_CACHE_TTL_SEC", "120"))
@@ -24,7 +51,7 @@ DOMESTIC_IATA_CODES = {
 }
 
 app = FastAPI(title="RJFF / FUK Gate Map API")
-fr_api = FlightRadar24API()
+fr_api = FlightRadar24API() if FlightRadar24API is not None else None
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
@@ -61,7 +88,13 @@ def _html_response(primary: str, fallback: str = "fuk-all-gates.html") -> FileRe
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"ok": True, "provider": "FlightRadarAPI", "cache_ttl_sec": CACHE_TTL_SEC}
+    return {
+        "ok": True,
+        "provider": "FlightRadarAPI",
+        "import_source": FR24_IMPORT_SOURCE,
+        "import_error": FR24_IMPORT_ERROR,
+        "cache_ttl_sec": CACHE_TTL_SEC,
+    }
 
 
 @app.get("/")
@@ -91,10 +124,18 @@ def gates_feed(terminal: str) -> JSONResponse:
         return JSONResponse(cached[1])
 
     warning: str | None = None
-    try:
-        flights = fr_api.get_flights(bounds=RJFF_BOUNDS) or []
-    except Exception as e:
-        warning = f"FlightRadarAPI error: {e}"
+    flights: list[Any] = []
+
+    if fr_api is None:
+        warning = f"Import failed: {FR24_IMPORT_ERROR}"
+    else:
+        try:
+            flights = fr_api.get_flights(bounds=RJFF_BOUNDS) or []
+        except Exception as e:
+            warning = f"FlightRadarAPI error: {e}"
+            logger.exception("get_flights failed for terminal=%s", term)
+
+    if warning is not None:
         if cached:
             fallback_payload = dict(cached[1])
             fallback_payload["warning"] = warning
