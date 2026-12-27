@@ -127,7 +127,7 @@
     }
     .gates-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(134px, 1fr));
       gap: 8px;
     }
     .gate {
@@ -162,6 +162,19 @@
     .status-empty .gate-badge { background: var(--empty); }
     .gate-flight { font-size: 12px; font-weight: 700; color: #0f172a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .gate-route { font-size: 11px; color: #475569; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .gate-aircraft {
+      font-size: 10px;
+      color: #334155;
+      background: rgba(15, 23, 42, 0.06);
+      border-radius: 4px;
+      padding: 1px 5px;
+      margin-top: 3px;
+      display: inline-block;
+      max-width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .gate-time {
       margin-top: 4px;
       font-size: 11px;
@@ -230,6 +243,7 @@
     }
     .row.active { border-color: var(--accent); }
     .row-sub { color: var(--muted); font-size: 11px; }
+    .row-ac { color: #bae6fd; font-size: 10px; margin-top: 2px; }
     .row-time { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
     .row-time .time-strike { color: #94a3b8; }
     .row-time .time-changed { color: #fbbf24; }
@@ -403,6 +417,9 @@
               const key = `${sec.term}:${id}`;
               const sel = selectedGate === key ? "selected" : "";
               const cls = isChanged(g) ? "status-changed" : `status-${g.status}`;
+              const acHtml = g.aircraft
+                ? `<div class="gate-aircraft" title="${escapeHtml(g.aircraft)}">${escapeHtml(g.aircraft)}</div>`
+                : "";
               return `
                 <button class="gate ${cls} ${sel}" data-key="${key}">
                   <div class="gate-top">
@@ -410,7 +427,8 @@
                     <span class="gate-badge">${escapeHtml(statusLabel(g))}</span>
                   </div>
                   <div class="gate-flight">${escapeHtml(g.flight || "空スポット")}</div>
-                  <div class="gate-route">${escapeHtml(g.route || g.aircraft || "-")}</div>
+                  <div class="gate-route">${escapeHtml(g.route || "-")}</div>
+                  ${acHtml}
                   <div class="gate-time">${formatTimeHtml(g)}</div>
                 </button>
               `;
@@ -435,7 +453,8 @@
           <div class="row ${selectedGate === key ? "active" : ""}" data-key="${key}">
             <div>
               <div><strong>${g.term.toUpperCase()} ${g.id}</strong> · ${escapeHtml(g.flight || "空スポット")}</div>
-              <div class="row-sub">${escapeHtml(g.route || "-")} ${g.aircraft ? `(${escapeHtml(g.aircraft)})` : ""}</div>
+              <div class="row-sub">${escapeHtml(g.route || "-")}</div>
+              ${g.aircraft ? `<div class="row-ac">機種: ${escapeHtml(g.aircraft)}</div>` : ""}
             </div>
             <div class="row-time">
               <div>${formatTimeHtml(g)}</div>
