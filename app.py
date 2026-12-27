@@ -14,16 +14,40 @@ CACHE_TTL_SEC = int(os.getenv("FR24_CACHE_TTL_SEC", "120"))
 # 福岡空港（RJFF）周辺 bounds: "y1,y2,x1,x2" (北, 南, 西, 東)
 RJFF_BOUNDS = "33.63,33.54,130.42,130.49"
 
+# FlightRadarAPI の IATA 3レター空港コード判定用（必要に応じて追記）
+DOMESTIC_IATA_CODES = {
+    "AKJ", "AOJ", "ASJ", "AXT", "CTS", "FKS", "FSZ", "GAJ", "HAC", "HKD",
+    "HND", "IBR", "ISG", "ITM", "IWJ", "IWK", "IZO", "KCZ", "KIX", "KKJ",
+    "KMJ", "KMQ", "KOJ", "KUH", "MMB", "MMJ", "MYJ", "MBE", "NGO", "NGS",
+    "NKM", "NTQ", "OIT", "OKA", "OKJ", "ONJ", "OSA", "SDJ", "SHB", "SHM",
+    "TAK", "TKS", "TOY", "TSJ", "UBJ",
+}
+
 app = FastAPI(title="RJFF / FUK Gate Map API")
 fr_api = FlightRadar24API()
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
 def _is_intl_flight(orig: str, dest: str) -> bool:
-    domestic_prefixes = ("RJ", "RO")
-    o_dom = orig.startswith(domestic_prefixes) if orig else True
-    d_dom = dest.startswith(domestic_prefixes) if dest else True
+    o = (orig or "").strip().upper()
+    d = (dest or "").strip().upper()
+    if not o and not d:
+        return False
+    o_dom = (not o) or o in DOMESTIC_IATA_CODES or o.startswith(("RJ", "RO"))
+    d_dom = (not d) or d in DOMESTIC_IATA_CODES or d.startswith(("RJ", "RO"))
     return not (o_dom and d_dom)
+
+
+def _html_response(primary: str, fallback: str = "fuk-all-gates.html") -> FileResponse:
+    primary_path = BASE_DIR / primary
+    if primary_path.exists():
+        return FileResponse(primary_path)
+
+    fallback_path = BASE_DIR / fallback
+    if fallback_path.exists():
+        return FileResponse(fallback_path)
+
+    raise HTTPException(status_code=404, detail=f"{primary} not found")
 
 
 @app.get("/api/health")
@@ -33,17 +57,17 @@ def health() -> dict[str, Any]:
 
 @app.get("/")
 def serve_dom() -> FileResponse:
-    return FileResponse(BASE_DIR / "fuk-dom-gates.html")
+    return _html_response("fuk-dom-gates.html")
 
 
 @app.get("/intl")
 def serve_intl() -> FileResponse:
-    return FileResponse(BASE_DIR / "fuk-intl-gates.html")
+    return _html_response("fuk-intl-gates.html")
 
 
 @app.get("/all")
 def serve_all() -> FileResponse:
-    return FileResponse(BASE_DIR / "fuk-all-gates.html")
+    return _html_response("fuk-all-gates.html")
 
 
 @app.get("/api/gates/{terminal}")
@@ -63,15 +87,24 @@ def gates_feed(terminal: str) -> JSONResponse:
 
     nearby: list[dict[str, Any]] = []
     for f in flights:
-        alt = getattr(f, "altitude", 0) or 0
-        gspeed = getattr(f, "ground_speed", 0) or 0
+        try:
+            alt = int(getattr(f, "altitude", 0) or 0)
+        except (TypeError, ValueError):
+            alt = 0
+        try:
+            gspeed = int(getattr(f, "ground_speed", 0) or 0)
+        except (TypeError, ValueError):
+            gspeed = 0
+
         orig = (getattr(f, "origin_airport_iata", "") or "").upper()
         dest = (getattr(f, "destination_airport_iata", "") or "").upper()
         is_intl = _is_intl_flight(orig, dest)
-        if term == "intl" and not is_intl and orig and dest:
+
+        if term == "intl" and not is_intl and (orig or dest):
             continue
-        if term == "dom" and is_intl and orig and dest:
+        if term == "dom" and is_intl and (orig or dest):
             continue
+
         if alt <= 3500 or gspeed <= 60:
             nearby.append({
                 "flight": getattr(f, "callsign", None) or getattr(f, "number", None) or "N/A",
