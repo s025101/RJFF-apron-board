@@ -16,11 +16,11 @@ RJFF_BOUNDS = "33.63,33.54,130.42,130.49"
 
 # FlightRadarAPI の IATA 3レター空港コード判定用（必要に応じて追記）
 DOMESTIC_IATA_CODES = {
-    "AKJ", "AOJ", "ASJ", "AXT", "CTS", "FKS", "FSZ", "GAJ", "HAC", "HKD",
-    "HND", "IBR", "ISG", "ITM", "IWJ", "IWK", "IZO", "KCZ", "KIX", "KKJ",
-    "KMJ", "KMQ", "KOJ", "KUH", "MMB", "MMJ", "MYJ", "MBE", "NGO", "NGS",
-    "NKM", "NTQ", "OIT", "OKA", "OKJ", "ONJ", "OSA", "SDJ", "SHB", "SHM",
-    "TAK", "TKS", "TOY", "TSJ", "UBJ",
+    "AKJ", "AOJ", "ASJ", "AXT", "CTS", "FKS", "FSZ", "FUK", "GAJ", "HAC",
+    "HKD", "HND", "IBR", "ISG", "ITM", "IWJ", "IWK", "IZO", "KCZ", "KIX",
+    "KKJ", "KMJ", "KMQ", "KOJ", "KUH", "MMB", "MMJ", "MYJ", "MBE", "NGO",
+    "NGS", "NKM", "NRT", "NTQ", "OIT", "OKA", "OKJ", "ONJ", "OSA", "SDJ",
+    "SHB", "SHM", "TAK", "TKS", "TOY", "TSJ", "UBJ",
 }
 
 app = FastAPI(title="RJFF / FUK Gate Map API")
@@ -28,14 +28,23 @@ fr_api = FlightRadar24API()
 _cache: dict[str, tuple[float, dict[str, Any]]] = {}
 
 
+def _is_domestic_code(code: str) -> bool:
+    c = (code or "").strip().upper()
+    if not c:
+        return False
+    return c in DOMESTIC_IATA_CODES or c.startswith(("RJ", "RO"))
+
+
 def _is_intl_flight(orig: str, dest: str) -> bool:
     o = (orig or "").strip().upper()
     d = (dest or "").strip().upper()
     if not o and not d:
         return False
-    o_dom = (not o) or o in DOMESTIC_IATA_CODES or o.startswith(("RJ", "RO"))
-    d_dom = (not d) or d in DOMESTIC_IATA_CODES or d.startswith(("RJ", "RO"))
-    return not (o_dom and d_dom)
+    if o and not _is_domestic_code(o):
+        return True
+    if d and not _is_domestic_code(d):
+        return True
+    return False
 
 
 def _html_response(primary: str, fallback: str = "fuk-all-gates.html") -> FileResponse:
