@@ -140,16 +140,28 @@ def _fetch_flights_cached(bounds: str) -> tuple[list[Any], str | None, bool]:
         err_text = str(e)
         is_429 = "429" in err_text
         prev_flights = cached[1] if cached else []
-        cooldown = now + (RATE_LIMIT_COOLDOWN_SEC if is_429 else (30 if prev_flights else 10))
+        cooldown = (
+            now + RATE_LIMIT_COOLDOWN_SEC
+            if is_429
+            else (now + 30 if prev_flights else now + 10)
+        )
         warning = f"FlightRadarAPI error: {e}"
         logger.exception("get_flights failed for bounds=%s", bounds)
-        _bounds_cache[bounds] = (cached[0] if cached else now, prev_flights, warning, cooldown)
+        _bounds_cache[bounds] = (
+            cached[0] if cached else now,
+            prev_flights,
+            warning,
+            cooldown,
+        )
         return prev_flights, warning, True
 
 
 def _fetch_desktop_fuk_departures() -> list[dict[str, Any]]:
     now = time.time()
-    if _fb_departures_cache["rows"] and (now - _fb_departures_cache["ts"]) <= FB_CACHE_TTL_SEC:
+    if (
+        _fb_departures_cache["rows"]
+        and (now - _fb_departures_cache["ts"]) <= FB_CACHE_TTL_SEC
+    ):
         return _fb_departures_cache["rows"]
 
     query = urlencode({"airport": "FUK", "type": "departures"})
@@ -159,7 +171,9 @@ def _fetch_desktop_fuk_departures() -> list[dict[str, Any]]:
         with urlopen(url, timeout=15) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
 
-        raw_rows = payload if isinstance(payload, list) else payload.get("departures", [])
+        raw_rows = (
+            payload if isinstance(payload, list) else payload.get("departures", [])
+        )
         rows: list[dict[str, Any]] = []
 
         for r in raw_rows:
@@ -174,31 +188,35 @@ def _fetch_desktop_fuk_departures() -> list[dict[str, Any]]:
             est_ts = r.get("estimatedTime")
             gate = str(r.get("gate") or "").strip()
 
-            rows.append({
-                "id": r.get("id") or flight,
-                "flight": flight,
-                "flight_key": _norm_flight(flight),
-                "codeshare": r.get("codeshareNumber"),
-                "dest": dest or "?",
-                "destination_name": r.get("destination") or "",
-                "is_intl": is_intl,
-                "terminal_raw": str(r.get("terminal") or "").strip(),
-                "gate": gate or None,
-                "schedule_ts": sched_ts,
-                "estimated_ts": est_ts,
-                "std": _fmt_jst_hm(sched_ts),
-                "etd": _fmt_jst_hm(est_ts),
-                "aircraft": r.get("aircraftCode") or r.get("aircraft") or "",
-                "status_text": str(r.get("status") or "ON TIME").strip(),
-                "source": "desktop_flightboard",
-            })
+            rows.append(
+                {
+                    "id": r.get("id") or flight,
+                    "flight": flight,
+                    "flight_key": _norm_flight(flight),
+                    "codeshare": r.get("codeshareNumber"),
+                    "dest": dest or "?",
+                    "destination_name": r.get("destination") or "",
+                    "is_intl": is_intl,
+                    "terminal_raw": str(r.get("terminal") or "").strip(),
+                    "gate": gate or None,
+                    "schedule_ts": sched_ts,
+                    "estimated_ts": est_ts,
+                    "std": _fmt_jst_hm(sched_ts),
+                    "etd": _fmt_jst_hm(est_ts),
+                    "aircraft": r.get("aircraftCode") or r.get("aircraft") or "",
+                    "status_text": str(r.get("status") or "ON TIME").strip(),
+                    "source": "desktop_flightboard",
+                }
+            )
 
         if rows or not _fb_departures_cache["rows"]:
             _fb_departures_cache["ts"] = now
             _fb_departures_cache["rows"] = rows
         return _fb_departures_cache["rows"]
     except Exception:
-        logger.exception("Failed to fetch desktop-flightboard departures from %s", url)
+        logger.exception(
+            "Failed to fetch desktop-flightboard departures from %s", url
+        )
         return _fb_departures_cache["rows"]
 
 
@@ -207,7 +225,9 @@ def _html_response(*candidates: str) -> FileResponse:
         path = BASE_DIR / name
         if path.exists():
             return FileResponse(path)
-    raise HTTPException(status_code=404, detail=f"HTML not found: {', '.join(candidates)}")
+    raise HTTPException(
+        status_code=404, detail=f"HTML not found: {', '.join(candidates)}"
+    )
 
 
 @app.get("/api/health")
@@ -244,7 +264,9 @@ def serve_all() -> FileResponse:
 def gates_feed(terminal: str) -> JSONResponse:
     term = terminal.lower()
     if term not in ("dom", "intl"):
-        raise HTTPException(status_code=400, detail="terminal must be 'dom' or 'intl'")
+        raise HTTPException(
+            status_code=400, detail="terminal must be 'dom' or 'intl'"
+        )
 
     flights, warning, stale = _fetch_flights_cached(RJFF_BOUNDS)
     schedule_rows = _fetch_desktop_fuk_departures()
@@ -284,17 +306,23 @@ def gates_feed(terminal: str) -> JSONResponse:
             skipped["alt_or_speed"] += 1
             continue
 
-        flight_label = getattr(f, "callsign", None) or getattr(f, "number", None) or "N/A"
-        nearby.append({
-            "flight": flight_label,
-            "reg": getattr(f, "registration", "") or "",
-            "type": getattr(f, "aircraft_code", "") or "",
-            "orig": orig,
-            "dest": dest,
-            "alt": alt,
-            "gspeed": gspeed,
-            "status": _determine_status(orig, dest, gspeed),
-        })
+        flight_label = (
+            getattr(f, "callsign", None)
+            or getattr(f, "number", None)
+            or "N/A"
+        )
+        nearby.append(
+            {
+                "flight": flight_label,
+                "reg": getattr(f, "registration", "") or "",
+                "type": getattr(f, "aircraft_code", "") or "",
+                "orig": orig,
+                "dest": dest,
+                "alt": alt,
+                "gspeed": gspeed,
+                "status": _determine_status(orig, dest, gspeed),
+            }
+        )
 
     pool = INTL_GATES if term == "intl" else DOM_GATES
     assignments: dict[str, dict[str, Any]] = {}
@@ -328,4 +356,87 @@ def gates_feed(terminal: str) -> JSONResponse:
             "aircraft": f"{item['type']} ({item['reg']})".strip(),
             "route": f"{item['orig'] or '?'} → {item['dest'] or '?'}",
             "std": matched.get("std") if matched else None,
-            "etd": matched.get("etd") if matched
+            "etd": matched.get("etd") if matched else None,
+            "alt": item["alt"],
+            "gspeed": item["gspeed"],
+            "estimated": True,
+        }
+
+    payload: dict[str, Any] = {
+        "terminal": term,
+        "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
+        "bounds": RJFF_BOUNDS,
+        "raw_count": len(flights),
+        "skipped": skipped,
+        "nearby_count": len(nearby),
+        "assignments": assignments,
+        "nearby": nearby,
+        "stale": stale,
+    }
+    if warning:
+        payload["warning"] = warning
+    return JSONResponse(payload)
+
+
+@app.get("/api/departures/{terminal}")
+def departures_feed(terminal: str) -> JSONResponse:
+    term = terminal.lower()
+    if term not in ("dom", "intl"):
+        raise HTTPException(
+            status_code=400, detail="terminal must be 'dom' or 'intl'"
+        )
+
+    flights, warning, stale = _fetch_flights_cached(RJFF_BOUNDS)
+    schedule_rows = _fetch_desktop_fuk_departures()
+
+    radar_by_key: dict[str, dict[str, Any]] = {}
+    for f in flights:
+        orig = (getattr(f, "origin_airport_iata", "") or "").upper()
+        dest = (getattr(f, "destination_airport_iata", "") or "").upper()
+        if dest == "FUK" and orig != "FUK":
+            continue
+        if orig and orig != "FUK":
+            continue
+        label = (
+            getattr(f, "callsign", None) or getattr(f, "number", None) or ""
+        )
+        key = _norm_flight(label)
+        if not key:
+            continue
+        try:
+            gspeed = int(getattr(f, "ground_speed", 0) or 0)
+        except (TypeError, ValueError):
+            gspeed = 0
+        radar_by_key[key] = {
+            "flight": label,
+            "dest": dest or "?",
+            "gspeed": gspeed,
+            "status": "occupied" if gspeed < 15 else "departing",
+            "aircraft": getattr(f, "aircraft_code", "") or "",
+        }
+
+    departures: list[dict[str, Any]] = []
+    for r in schedule_rows:
+        if (term == "intl") != bool(r.get("is_intl")):
+            continue
+        row = dict(r)
+        radar = radar_by_key.get(r["flight_key"])
+        if radar:
+            row["radar_status"] = radar["status"]
+            row["gspeed"] = radar["gspeed"]
+            if not row.get("aircraft"):
+                row["aircraft"] = radar["aircraft"]
+        else:
+            row["radar_status"] = None
+        departures.append(row)
+
+    return JSONResponse(
+        {
+            "terminal": term,
+            "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
+            "departures_count": len(departures),
+            "departures": departures,
+            "stale": stale,
+            **({"warning": warning} if warning else {}),
+        }
+    )
