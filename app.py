@@ -58,8 +58,16 @@ DOMESTIC_IATA_CODES = {
     "SHB", "SHM", "TAK", "TKS", "TOY", "TSJ", "UBJ",
 }
 
-DOM_GATES = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
-INTL_GATES = ["53", "54", "55", "56", "57", "58", "59", "47"]
+DOM_GATES = [
+    "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+    "81", "82",
+]
+INTL_GATES = [
+    "53", "54", "55", "56", "57", "58", "59", "47",
+    "48", "48L", "48R", "49", "49L", "49R",
+    "50", "50L", "50R", "51", "51L", "51R",
+    "52", "52L", "52R",
+]
 
 app = FastAPI(title="RJFF / FUK Gate Map API")
 fr_api = FlightRadar24API() if FlightRadar24API is not None else None
