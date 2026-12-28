@@ -150,11 +150,14 @@
       font-size: 11px;
       font-variant-numeric: tabular-nums;
       color: #1e293b;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.35;
     }
-    .time-strike { text-decoration: line-through; color: #64748b; margin-right: 3px; }
+    .time-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .time-label { color: #64748b; font-weight: 700; }
     .time-changed { color: #b45309; font-weight: 800; }
   </style>
 </head>
@@ -209,18 +212,18 @@
 
     function formatTimeHtml(g) {
       if (!g.flight || g.status === "empty") {
-        return `<span>--:--</span>`;
+        return `
+          <div class="time-row"><span class="time-label">STD</span><span>--:--</span></div>
+          <div class="time-row"><span class="time-label">ETD</span><span>--:--</span></div>
+        `;
       }
-      if (isChanged(g)) {
-        return `<span class="time-strike">${escapeHtml(g.std)}</span><span class="time-changed">→ ${escapeHtml(g.etd)}</span>`;
-      }
-      if (g.std) {
-        return `<span>${escapeHtml(g.std)}</span>`;
-      }
-      if (g.etd) {
-        return `<span class="time-changed">${escapeHtml(g.etd)}</span>`;
-      }
-      return `<span>EST</span>`;
+      const stdText = g.std ? escapeHtml(g.std) : "--:--";
+      const etdText = g.etd ? escapeHtml(g.etd) : "--:--";
+      const etdClass = isChanged(g) ? "time-changed" : "";
+      return `
+        <div class="time-row"><span class="time-label">STD</span><span>${stdText}</span></div>
+        <div class="time-row"><span class="time-label">ETD</span><span class="${etdClass}">${etdText}</span></div>
+      `;
     }
 
     function getMergedGates() {
@@ -237,89 +240,4 @@
             std: null,
             etd: null,
           };
-          merged[`${term}:${id}`] = {
-            term,
-            id,
-            status: base.status || "empty",
-            flight: base.flight || "",
-            aircraft: base.aircraft || "",
-            route: base.route || "",
-            std: base.std || "",
-            etd: base.etd || "",
-          };
-        }
-      }
-      return merged;
-    }
-
-    function render() {
-      try {
-        const merged = getMergedGates();
-        const apronBox = document.getElementById("apronBox");
-        const sections = [
-          { term: "dom", title: "DOMESTIC", ids: DOM_GATES },
-          { term: "intl", title: "INTERNATIONAL", ids: INTL_GATES },
-        ];
-
-        apronBox.innerHTML = sections.map(sec => `
-          <div class="terminal-section">
-            <div class="terminal-label"><span>${sec.title}</span><span>${sec.ids.length} spots</span></div>
-            <div class="gates-grid">
-              ${sec.ids.map(id => {
-                const g = merged[`${sec.term}:${id}`];
-                const cls = isChanged(g) ? "status-changed" : `status-${g.status}`;
-                const acHtml = g.aircraft
-                  ? `<div class="gate-aircraft" title="${escapeHtml(g.aircraft)}">${escapeHtml(g.aircraft)}</div>`
-                  : "";
-                return `
-                  <div class="gate ${cls}">
-                    <div class="gate-top">
-                      <span class="gate-id">${escapeHtml(id)}</span>
-                      <span class="gate-badge">${escapeHtml(statusLabel(g))}</span>
-                    </div>
-                    <div class="gate-flight">${escapeHtml(g.flight || "OPEN")}</div>
-                    <div class="gate-route">${escapeHtml(g.route || "-")}</div>
-                    ${acHtml}
-                    <div class="gate-time">${formatTimeHtml(g)}</div>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          </div>
-        `).join("");
-
-        const anyStale = (apiData.dom && apiData.dom.stale) || (apiData.intl && apiData.intl.stale);
-        const statusPill = document.getElementById("feedStatus");
-        statusPill.textContent = anyStale ? "API: CACHED" : "API: LIVE";
-        statusPill.className = anyStale ? "pill warn" : "pill";
-      } catch (err) {
-        console.error("render failed:", err);
-      }
-    }
-
-    async function fetchFeeds() {
-      if (location.protocol === "file:") {
-        document.getElementById("feedStatus").textContent = "LOCAL (NO API)";
-        return;
-      }
-      for (const term of ["dom", "intl"]) {
-        try {
-          const res = await fetch(`/api/gates/${term}`, { cache: "no-store" });
-          if (res.ok) apiData[term] = await res.json();
-        } catch (_) {}
-      }
-      render();
-    }
-
-    document.getElementById("refreshBtn").addEventListener("click", fetchFeeds);
-
-    setInterval(() => {
-      document.getElementById("clock").textContent = new Date().toTimeString().slice(0, 8);
-    }, 1000);
-
-    render();
-    fetchFeeds();
-    setInterval(fetchFeeds, 60000);
-  </script>
-</body>
-</html>
+          merged[`${
