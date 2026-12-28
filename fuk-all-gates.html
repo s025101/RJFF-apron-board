@@ -71,15 +71,6 @@
       flex-direction: column;
       gap: 12px;
     }
-    .legend {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      font-size: 12px;
-      color: var(--muted);
-    }
-    .legend span { display: inline-flex; align-items: center; gap: 6px; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
     .apron-box {
       background: #e9eef5;
@@ -90,15 +81,6 @@
     }
     .terminal-section { margin-bottom: 16px; }
     .terminal-section:last-child { margin-bottom: 0; }
-    .terminal-label {
-      font-size: 12px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      color: #334155;
-      margin-bottom: 8px;
-      display: flex;
-      justify-content: space-between;
-    }
     .gates-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
@@ -151,11 +133,14 @@
       font-size: 11px;
       font-variant-numeric: tabular-nums;
       color: #1e293b;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.35;
     }
-    .time-strike { text-decoration: line-through; color: #64748b; margin-right: 3px; }
+    .time-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .time-label { color: #64748b; font-weight: 700; }
     .time-changed { color: #b45309; font-weight: 800; }
   </style>
 </head>
@@ -171,13 +156,6 @@
 
   <main>
     <section class="map-card">
-      <div class="legend">
-        <span><i class="dot" style="background:var(--occ)"></i>駐機中 (occupied)</span>
-        <span><i class="dot" style="background:var(--arr)"></i>到着便 (arriving)</span>
-        <span><i class="dot" style="background:var(--dep)"></i>出発便 (departing)</span>
-        <span><i class="dot" style="background:#d97706"></i>時刻変更</span>
-        <span><i class="dot" style="background:var(--empty)"></i>空きスポット</span>
-      </div>
       <div class="apron-box" id="apronBox"></div>
     </section>
   </main>
@@ -208,24 +186,24 @@
     }
 
     function statusLabel(g) {
-      if (isChanged(g)) return "変更";
-      return { occupied: "駐機", arriving: "到着", departing: "出発", empty: "空き" }[g.status] || "空き";
+      if (isChanged(g)) return "CHG";
+      return { occupied: "OCC", arriving: "ARR", departing: "DEP", empty: "OPEN" }[g.status] || "OPEN";
     }
 
     function formatTimeHtml(g) {
       if (!g.flight || g.status === "empty") {
-        return `<span>--:--</span>`;
+        return `
+          <div class="time-row"><span class="time-label">STD</span><span>--:--</span></div>
+          <div class="time-row"><span class="time-label">ETD</span><span>--:--</span></div>
+        `;
       }
-      if (isChanged(g)) {
-        return `<span class="time-strike">${escapeHtml(g.std)}</span><span class="time-changed">→ ${escapeHtml(g.etd)}</span>`;
-      }
-      if (g.std) {
-        return `<span>${escapeHtml(g.std)}</span>`;
-      }
-      if (g.etd) {
-        return `<span class="time-changed">${escapeHtml(g.etd)}</span>`;
-      }
-      return `<span>EST</span>`;
+      const stdText = g.std ? escapeHtml(g.std) : "--:--";
+      const etdText = g.etd ? escapeHtml(g.etd) : "--:--";
+      const etdClass = isChanged(g) ? "time-changed" : "";
+      return `
+        <div class="time-row"><span class="time-label">STD</span><span>${stdText}</span></div>
+        <div class="time-row"><span class="time-label">ETD</span><span class="${etdClass}">${etdText}</span></div>
+      `;
     }
 
     function getMergedGates() {
@@ -261,13 +239,12 @@
       const merged = getMergedGates();
       const apronBox = document.getElementById("apronBox");
       const sections = [
-        { term: "dom", title: "DOMESTIC TERMINAL (1 - 12, 81 - 82)", ids: DOM_GATES },
-        { term: "intl", title: "INTERNATIONAL TERMINAL (47 - 59, 48L/R - 52L/R, 502, 504)", ids: INTL_GATES },
+        { term: "dom", ids: DOM_GATES },
+        { term: "intl", ids: INTL_GATES },
       ];
 
       apronBox.innerHTML = sections.map(sec => `
         <div class="terminal-section">
-          <div class="terminal-label"><span>${sec.title}</span><span>${sec.ids.length} spots</span></div>
           <div class="gates-grid">
             ${sec.ids.map(id => {
               const g = merged[`${sec.term}:${id}`];
@@ -281,7 +258,7 @@
                     <span class="gate-id">${escapeHtml(id)}</span>
                     <span class="gate-badge">${escapeHtml(statusLabel(g))}</span>
                   </div>
-                  <div class="gate-flight">${escapeHtml(g.flight || "空スポット")}</div>
+                  <div class="gate-flight">${escapeHtml(g.flight || "OPEN")}</div>
                   <div class="gate-route">${escapeHtml(g.route || "-")}</div>
                   ${acHtml}
                   <div class="gate-time">${formatTimeHtml(g)}</div>
