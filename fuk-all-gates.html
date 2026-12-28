@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>RJFF Gate Map</title>
+  <title>GATE MAP (RJFF)</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -37,7 +37,7 @@
       background: var(--panel);
       border-bottom: 1px solid var(--line);
     }
-    h1 { margin: 0; font-size: 16px; font-weight: 700; }
+    h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.04em; }
     .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
     .pill {
       padding: 4px 10px;
@@ -55,6 +55,7 @@
       border-radius: 6px;
       cursor: pointer;
       font-size: 12px;
+      font-weight: 600;
     }
 
     main {
@@ -81,6 +82,15 @@
     }
     .terminal-section { margin-bottom: 16px; }
     .terminal-section:last-child { margin-bottom: 0; }
+    .terminal-label {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      color: #334155;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
     .gates-grid {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
@@ -146,10 +156,10 @@
 </head>
 <body>
   <header>
-    <h1>RJFF Gate Map</h1>
+    <h1>GATE MAP (RJFF)</h1>
     <div class="controls">
-      <button id="refreshBtn" class="action">今すぐ更新</button>
-      <span id="feedStatus" class="pill">読込中...</span>
+      <button id="refreshBtn" class="action">REFRESH</button>
+      <span id="feedStatus" class="pill">LOADING...</span>
       <span id="clock" class="pill">--:--:--</span>
     </div>
   </header>
@@ -169,135 +179,4 @@
     ];
 
     let apiData = {
-      dom: { assignments: {}, stale: false },
-      intl: { assignments: {}, stale: false }
-    };
-
-    function escapeHtml(str) {
-      return String(str ?? "")
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;");
-    }
-
-    function isChanged(g) {
-      return Boolean(g.etd && g.std && g.etd !== g.std);
-    }
-
-    function statusLabel(g) {
-      if (isChanged(g)) return "CHG";
-      return { occupied: "OCC", arriving: "ARR", departing: "DEP", empty: "OPEN" }[g.status] || "OPEN";
-    }
-
-    function formatTimeHtml(g) {
-      if (!g.flight || g.status === "empty") {
-        return `
-          <div class="time-row"><span class="time-label">STD</span><span>--:--</span></div>
-          <div class="time-row"><span class="time-label">ETD</span><span>--:--</span></div>
-        `;
-      }
-      const stdText = g.std ? escapeHtml(g.std) : "--:--";
-      const etdText = g.etd ? escapeHtml(g.etd) : "--:--";
-      const etdClass = isChanged(g) ? "time-changed" : "";
-      return `
-        <div class="time-row"><span class="time-label">STD</span><span>${stdText}</span></div>
-        <div class="time-row"><span class="time-label">ETD</span><span class="${etdClass}">${etdText}</span></div>
-      `;
-    }
-
-    function getMergedGates() {
-      const merged = {};
-      for (const term of ["dom", "intl"]) {
-        const pool = term === "dom" ? DOM_GATES : INTL_GATES;
-        const assigns = (apiData[term] && apiData[term].assignments) || {};
-        for (const id of pool) {
-          const base = assigns[id] || {
-            status: "empty",
-            flight: "",
-            aircraft: "",
-            route: "",
-            std: null,
-            etd: null,
-          };
-          merged[`${term}:${id}`] = {
-            term,
-            id,
-            status: base.status || "empty",
-            flight: base.flight || "",
-            aircraft: base.aircraft || "",
-            route: base.route || "",
-            std: base.std || "",
-            etd: base.etd || "",
-          };
-        }
-      }
-      return merged;
-    }
-
-    function render() {
-      const merged = getMergedGates();
-      const apronBox = document.getElementById("apronBox");
-      const sections = [
-        { term: "dom", ids: DOM_GATES },
-        { term: "intl", ids: INTL_GATES },
-      ];
-
-      apronBox.innerHTML = sections.map(sec => `
-        <div class="terminal-section">
-          <div class="gates-grid">
-            ${sec.ids.map(id => {
-              const g = merged[`${sec.term}:${id}`];
-              const cls = isChanged(g) ? "status-changed" : `status-${g.status}`;
-              const acHtml = g.aircraft
-                ? `<div class="gate-aircraft" title="${escapeHtml(g.aircraft)}">${escapeHtml(g.aircraft)}</div>`
-                : "";
-              return `
-                <div class="gate ${cls}">
-                  <div class="gate-top">
-                    <span class="gate-id">${escapeHtml(id)}</span>
-                    <span class="gate-badge">${escapeHtml(statusLabel(g))}</span>
-                  </div>
-                  <div class="gate-flight">${escapeHtml(g.flight || "OPEN")}</div>
-                  <div class="gate-route">${escapeHtml(g.route || "-")}</div>
-                  ${acHtml}
-                  <div class="gate-time">${formatTimeHtml(g)}</div>
-                </div>
-              `;
-            }).join("")}
-          </div>
-        </div>
-      `).join("");
-
-      const anyStale = (apiData.dom && apiData.dom.stale) || (apiData.intl && apiData.intl.stale);
-      const statusPill = document.getElementById("feedStatus");
-      statusPill.textContent = anyStale ? "API: キャッシュ表示中" : "API: ライブ同期";
-      statusPill.className = anyStale ? "pill warn" : "pill";
-    }
-
-    async function fetchFeeds() {
-      if (location.protocol === "file:") {
-        document.getElementById("feedStatus").textContent = "ローカル表示 (API未接続)";
-        return;
-      }
-      for (const term of ["dom", "intl"]) {
-        try {
-          const res = await fetch(`/api/gates/${term}`, { cache: "no-store" });
-          if (res.ok) apiData[term] = await res.json();
-        } catch (_) {}
-      }
-      render();
-    }
-
-    document.getElementById("refreshBtn").addEventListener("click", fetchFeeds);
-
-    setInterval(() => {
-      document.getElementById("clock").textContent = new Date().toTimeString().slice(0, 8);
-    }, 1000);
-
-    render();
-    fetchFeeds();
-    setInterval(fetchFeeds, 60000);
-  </script>
-</body>
-</html>
+      dom: { assignments: {}, stale
