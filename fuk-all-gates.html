@@ -37,7 +37,7 @@
       background: var(--panel);
       border-bottom: 1px solid var(--line);
     }
-    h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.04em; }
+    h1 { margin: 0; font-size: 16px; font-weight: 700; }
     .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
     .pill {
       padding: 4px 10px;
@@ -55,7 +55,6 @@
       border-radius: 6px;
       cursor: pointer;
       font-size: 12px;
-      font-weight: 600;
     }
 
     main {
@@ -72,6 +71,15 @@
       flex-direction: column;
       gap: 12px;
     }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
 
     .apron-box {
       background: #e9eef5;
@@ -85,7 +93,7 @@
     .terminal-label {
       font-size: 12px;
       font-weight: 700;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
       color: #334155;
       margin-bottom: 8px;
       display: flex;
@@ -103,7 +111,6 @@
       padding: 8px;
       text-align: left;
     }
-    .gate.status-empty { border-color: #94a3b8; background: #f8fafc; }
     .gate.status-occupied { border-color: var(--occ); background: #fef2f2; }
     .gate.status-arriving { border-color: var(--arr); background: #fffbeb; }
     .gate.status-departing { border-color: var(--dep); background: #f0fdf4; }
@@ -143,14 +150,11 @@
       font-size: 11px;
       font-variant-numeric: tabular-nums;
       color: #1e293b;
-      line-height: 1.35;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    .time-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 6px;
-    }
-    .time-label { color: #64748b; font-weight: 700; }
+    .time-strike { text-decoration: line-through; color: #64748b; margin-right: 3px; }
     .time-changed { color: #b45309; font-weight: 800; }
   </style>
 </head>
@@ -166,17 +170,156 @@
 
   <main>
     <section class="map-card">
+      <div class="legend">
+        <span><i class="dot" style="background:var(--occ)"></i>OCCUPIED</span>
+        <span><i class="dot" style="background:var(--arr)"></i>ARRIVING</span>
+        <span><i class="dot" style="background:var(--dep)"></i>DEPARTING</span>
+        <span><i class="dot" style="background:#d97706"></i>CHANGED</span>
+        <span><i class="dot" style="background:var(--empty)"></i>OPEN</span>
+      </div>
       <div class="apron-box" id="apronBox"></div>
     </section>
   </main>
 
   <script>
     const DOM_GATES = ["1","2","3","4","5","6","7","8","9","10","11","12","81","82"];
-    const INTL_GATES = [
-      "47","48","48L","48R","49","49L","49R",
-      "50","50L","50R","51","51L","51R","52","52L","52R",
-      "53","54","55","56","57","58","59","502","504"
-    ];
+    const INTL_GATES = ["47","48","49","50L","50R","51L","51R","52L","52R","53","54","55","56","57","58","59","502","504"];
 
     let apiData = {
-      dom: { assignments: {}, stale
+      dom: { assignments: {}, stale: false },
+      intl: { assignments: {}, stale: false }
+    };
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function isChanged(g) {
+      return Boolean(g.etd && g.std && g.etd !== g.std);
+    }
+
+    function statusLabel(g) {
+      if (isChanged(g)) return "CHG";
+      return { occupied: "OCC", arriving: "ARR", departing: "DEP", empty: "OPEN" }[g.status] || "OPEN";
+    }
+
+    function formatTimeHtml(g) {
+      if (!g.flight || g.status === "empty") {
+        return `<span>--:--</span>`;
+      }
+      if (isChanged(g)) {
+        return `<span class="time-strike">${escapeHtml(g.std)}</span><span class="time-changed">→ ${escapeHtml(g.etd)}</span>`;
+      }
+      if (g.std) {
+        return `<span>${escapeHtml(g.std)}</span>`;
+      }
+      if (g.etd) {
+        return `<span class="time-changed">${escapeHtml(g.etd)}</span>`;
+      }
+      return `<span>EST</span>`;
+    }
+
+    function getMergedGates() {
+      const merged = {};
+      for (const term of ["dom", "intl"]) {
+        const pool = term === "dom" ? DOM_GATES : INTL_GATES;
+        const assigns = (apiData[term] && apiData[term].assignments) || {};
+        for (const id of pool) {
+          const base = assigns[id] || {
+            status: "empty",
+            flight: "",
+            aircraft: "",
+            route: "",
+            std: null,
+            etd: null,
+          };
+          merged[`${term}:${id}`] = {
+            term,
+            id,
+            status: base.status || "empty",
+            flight: base.flight || "",
+            aircraft: base.aircraft || "",
+            route: base.route || "",
+            std: base.std || "",
+            etd: base.etd || "",
+          };
+        }
+      }
+      return merged;
+    }
+
+    function render() {
+      try {
+        const merged = getMergedGates();
+        const apronBox = document.getElementById("apronBox");
+        const sections = [
+          { term: "dom", title: "DOMESTIC", ids: DOM_GATES },
+          { term: "intl", title: "INTERNATIONAL", ids: INTL_GATES },
+        ];
+
+        apronBox.innerHTML = sections.map(sec => `
+          <div class="terminal-section">
+            <div class="terminal-label"><span>${sec.title}</span><span>${sec.ids.length} spots</span></div>
+            <div class="gates-grid">
+              ${sec.ids.map(id => {
+                const g = merged[`${sec.term}:${id}`];
+                const cls = isChanged(g) ? "status-changed" : `status-${g.status}`;
+                const acHtml = g.aircraft
+                  ? `<div class="gate-aircraft" title="${escapeHtml(g.aircraft)}">${escapeHtml(g.aircraft)}</div>`
+                  : "";
+                return `
+                  <div class="gate ${cls}">
+                    <div class="gate-top">
+                      <span class="gate-id">${escapeHtml(id)}</span>
+                      <span class="gate-badge">${escapeHtml(statusLabel(g))}</span>
+                    </div>
+                    <div class="gate-flight">${escapeHtml(g.flight || "OPEN")}</div>
+                    <div class="gate-route">${escapeHtml(g.route || "-")}</div>
+                    ${acHtml}
+                    <div class="gate-time">${formatTimeHtml(g)}</div>
+                  </div>
+                `;
+              }).join("")}
+            </div>
+          </div>
+        `).join("");
+
+        const anyStale = (apiData.dom && apiData.dom.stale) || (apiData.intl && apiData.intl.stale);
+        const statusPill = document.getElementById("feedStatus");
+        statusPill.textContent = anyStale ? "API: CACHED" : "API: LIVE";
+        statusPill.className = anyStale ? "pill warn" : "pill";
+      } catch (err) {
+        console.error("render failed:", err);
+      }
+    }
+
+    async function fetchFeeds() {
+      if (location.protocol === "file:") {
+        document.getElementById("feedStatus").textContent = "LOCAL (NO API)";
+        return;
+      }
+      for (const term of ["dom", "intl"]) {
+        try {
+          const res = await fetch(`/api/gates/${term}`, { cache: "no-store" });
+          if (res.ok) apiData[term] = await res.json();
+        } catch (_) {}
+      }
+      render();
+    }
+
+    document.getElementById("refreshBtn").addEventListener("click", fetchFeeds);
+
+    setInterval(() => {
+      document.getElementById("clock").textContent = new Date().toTimeString().slice(0, 8);
+    }, 1000);
+
+    render();
+    fetchFeeds();
+    setInterval(fetchFeeds, 60000);
+  </script>
+</body>
+</html>
