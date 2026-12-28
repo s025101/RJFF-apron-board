@@ -111,6 +111,7 @@
       padding: 8px;
       text-align: left;
     }
+    .gate.status-empty { border-color: #94a3b8; background: #f8fafc; }
     .gate.status-occupied { border-color: var(--occ); background: #fef2f2; }
     .gate.status-arriving { border-color: var(--arr); background: #fffbeb; }
     .gate.status-departing { border-color: var(--dep); background: #f0fdf4; }
@@ -183,7 +184,11 @@
 
   <script>
     const DOM_GATES = ["1","2","3","4","5","6","7","8","9","10","11","12","81","82"];
-    const INTL_GATES = ["47","48","49","50L","50R","51L","51R","52L","52R","53","54","55","56","57","58","59","502","504"];
+    const INTL_GATES = [
+      "47","48","48L","48R","49","49L","49R",
+      "50","50L","50R","51","51L","51R","52","52L","52R",
+      "53","54","55","56","57","58","59","502","504"
+    ];
 
     let apiData = {
       dom: { assignments: {}, stale: false },
@@ -257,7 +262,7 @@
       const apronBox = document.getElementById("apronBox");
       const sections = [
         { term: "dom", title: "DOMESTIC TERMINAL (1 - 12, 81 - 82)", ids: DOM_GATES },
-        { term: "intl", title: "INTERNATIONAL TERMINAL (47 - 59, 50L/R - 52L/R, 502, 504)", ids: INTL_GATES },
+        { term: "intl", title: "INTERNATIONAL TERMINAL (47 - 59, 48L/R - 52L/R, 502, 504)", ids: INTL_GATES },
       ];
 
       apronBox.innerHTML = sections.map(sec => `
