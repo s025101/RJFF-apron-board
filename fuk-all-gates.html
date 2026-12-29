@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>GATE MAP (RJFF)</title>
+  <title>GATE MAP</title>
   <style>
     :root {
       --bg: #0b1020;
@@ -39,6 +39,16 @@
     }
     h1 { margin: 0; font-size: 16px; font-weight: 700; }
     .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; }
+    select.airport-select {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--line);
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
     .pill {
       padding: 4px 10px;
       border-radius: 999px;
@@ -202,8 +212,11 @@
 </head>
 <body>
   <header>
-    <h1 id="pageTitle">GATE MAP (RJFF)</h1>
+    <h1>GATE MAP</h1>
     <div class="controls">
+      <select id="airportSelect" class="airport-select" aria-label="Select airport">
+        <option value="RJFF">RJFF / FUK</option>
+      </select>
       <button id="refreshBtn" class="action">REFRESH</button>
       <span id="feedStatus" class="pill">LOADING...</span>
       <span id="clock" class="pill">--:--:--</span>
@@ -245,8 +258,9 @@
 
   <script>
     const params = new URLSearchParams(location.search);
-    const currentAirport = (params.get("airport") || "RJFF").toUpperCase();
+    let currentAirport = (params.get("airport") || "RJFF").toUpperCase();
 
+    let availableAirports = [{ icao: "RJFF", iata: "FUK", name: "Fukuoka" }];
     let metaState = {
       airport: {
         icao: currentAirport,
@@ -356,6 +370,21 @@
       });
     }
 
+    function renderAirportSelect() {
+      const select = document.getElementById("airportSelect");
+      const list = availableAirports.some(a => a.icao === currentAirport)
+        ? availableAirports
+        : [{ icao: currentAirport, iata: currentAirport, name: currentAirport }, ...availableAirports];
+
+      select.innerHTML = list.map(a => {
+        const label = a.iata && a.iata !== a.icao
+          ? `${a.icao} / ${a.iata} (${a.name})`
+          : `${a.icao} (${a.name})`;
+        return `<option value="${escapeHtml(a.icao)}">${escapeHtml(label)}</option>`;
+      }).join("");
+      select.value = currentAirport;
+    }
+
     function openGateModal(g) {
       const flightInfo = parseFlightCode(g.flight);
       const routeInfo = parseRoute(g.route);
@@ -367,7 +396,7 @@
 
       document.getElementById("modalBody").innerHTML = `
         <div class="detail-hero">
-          <div class="detail-hero-sub">${escapeHtml(termName)}</div>
+          <div class="detail-hero-sub">${escapeHtml(metaState.airport.icao)} · ${escapeHtml(termName)}</div>
           <div class="detail-hero-main">${escapeHtml(flightInfo.formatted)}</div>
         </div>
         <div class="detail-grid">
@@ -394,8 +423,7 @@
 
     function render() {
       updateFilterButtons();
-      document.getElementById("pageTitle").textContent = `GATE MAP (${metaState.airport.icao})`;
-      document.title = `GATE MAP (${metaState.airport.icao})`;
+      renderAirportSelect();
 
       const merged = getMergedGates();
       const apronBox = document.getElementById("apronBox");
@@ -449,6 +477,18 @@
       statusPill.className = anyStale ? "pill warn" : "pill";
     }
 
+    async function loadAirports() {
+      if (location.protocol === "file:") return;
+      try {
+        const res = await fetch("/api/airports", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data.airports) && data.airports.length) {
+          availableAirports = data.airports;
+        }
+      } catch (_) {}
+    }
+
     async function loadMeta() {
       if (location.protocol === "file:") return;
       const res = await fetch(`/api/meta?airport=${encodeURIComponent(currentAirport)}`, { cache: "no-store" });
@@ -460,9 +500,16 @@
     async function fetchFeeds() {
       if (location.protocol === "file:") {
         document.getElementById("feedStatus").textContent = "LOCAL (NO API)";
+        render();
         return;
       }
+      document.getElementById("feedStatus").textContent = "LOADING...";
+      await loadAirports();
       await loadMeta();
+      apiData = {
+        dom: { assignments: {}, stale: false },
+        intl: { assignments: {}, stale: false }
+      };
       for (const term of ["dom", "intl"]) {
         try {
           const q = new URLSearchParams({ airport: currentAirport });
@@ -472,6 +519,14 @@
       }
       render();
     }
+
+    document.getElementById("airportSelect").addEventListener("change", (e) => {
+      currentAirport = String(e.target.value || "RJFF").toUpperCase();
+      const nextUrl = new URL(location.href);
+      nextUrl.searchParams.set("airport", currentAirport);
+      history.replaceState(null, "", nextUrl.toString());
+      fetchFeeds();
+    });
 
     document.getElementById("filterBar").addEventListener("click", (e) => {
       const btn = e.target.closest(".filter-btn");
