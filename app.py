@@ -69,12 +69,21 @@ def _load_airport_config(icao: str) -> dict[str, Any]:
     code = (icao or DEFAULT_AIRPORT_ICAO).strip().upper()
     path = AIRPORTS_DIR / f"{code}.json"
     if not path.exists():
-        raise HTTPException(status_code=404, detail=f"Airport config not found: {code}")
+        raise HTTPException(
+            status_code=404, detail=f"Airport config not found: {code}"
+        )
     cfg = _load_json(path)
     cfg["icao"] = code
     cfg["iata"] = str(cfg.get("iata") or "").upper()
-    cfg["bounds"] = os.getenv("RJFF_BOUNDS") if code == "RJFF" and os.getenv("RJFF_BOUNDS") else cfg.get("bounds", "33.85,33.30,130.15,130.75")
-    cfg["domestic_iata_set"] = {str(x).upper() for x in cfg.get("domestic_iata_codes", [])}
+    env_bounds = os.getenv("RJFF_BOUNDS")
+    cfg["bounds"] = (
+        env_bounds
+        if code == "RJFF" and env_bounds
+        else cfg.get("bounds", "33.85,33.30,130.15,130.75")
+    )
+    cfg["domestic_iata_set"] = {
+        str(x).upper() for x in cfg.get("domestic_iata_codes", [])
+    }
     return cfg
 
 
@@ -179,7 +188,9 @@ def _fetch_flights_cached(bounds: str) -> tuple[list[Any], str | None, bool]:
 
 
 def _fetch_desktop_departures(airport_cfg: dict[str, Any]) -> list[dict[str, Any]]:
-    airport_iata = str(airport_cfg.get("desktop_fb_airport") or airport_cfg["iata"]).upper()
+    airport_iata = str(
+        airport_cfg.get("desktop_fb_airport") or airport_cfg["iata"]
+    ).upper()
     dom_iata_set = airport_cfg["domestic_iata_set"]
     now = time.time()
     cache = _fb_departures_cache.get(airport_iata) or {"ts": 0.0, "rows": []}
@@ -236,7 +247,9 @@ def _fetch_desktop_departures(airport_cfg: dict[str, Any]) -> list[dict[str, Any
             _fb_departures_cache[airport_iata] = {"ts": now, "rows": rows}
         return _fb_departures_cache[airport_iata]["rows"]
     except Exception:
-        logger.exception("Failed to fetch desktop-flightboard departures from %s", url)
+        logger.exception(
+            "Failed to fetch desktop-flightboard departures from %s", url
+        )
         return cache["rows"]
 
 
@@ -264,6 +277,25 @@ def health() -> dict[str, Any]:
         "cache_ttl_sec": CACHE_TTL_SEC,
         "cooldown_sec": RATE_LIMIT_COOLDOWN_SEC,
     }
+
+
+@app.get("/api/airports")
+def list_airports() -> dict[str, Any]:
+    airports: list[dict[str, str]] = []
+    if AIRPORTS_DIR.exists():
+        for path in sorted(AIRPORTS_DIR.glob("*.json")):
+            cfg = _load_json(path)
+            icao = path.stem.upper()
+            airports.append(
+                {
+                    "icao": icao,
+                    "iata": str(cfg.get("iata") or "").upper(),
+                    "name": str(cfg.get("name") or icao),
+                }
+            )
+    if not airports:
+        airports.append({"icao": "RJFF", "iata": "FUK", "name": "Fukuoka"})
+    return {"airports": airports}
 
 
 @app.get("/api/meta")
@@ -313,7 +345,9 @@ def serve_all() -> FileResponse:
 def gates_feed(terminal: str, airport: str | None = None) -> JSONResponse:
     term = terminal.lower()
     if term not in ("dom", "intl"):
-        raise HTTPException(status_code=400, detail="terminal must be 'dom' or 'intl'")
+        raise HTTPException(
+            status_code=400, detail="terminal must be 'dom' or 'intl'"
+        )
 
     cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
     bounds = cfg["bounds"]
@@ -431,7 +465,9 @@ def gates_feed(terminal: str, airport: str | None = None) -> JSONResponse:
 def departures_feed(terminal: str, airport: str | None = None) -> JSONResponse:
     term = terminal.lower()
     if term not in ("dom", "intl"):
-        raise HTTPException(status_code=400, detail="terminal must be 'dom' or 'intl'")
+        raise HTTPException(
+            status_code=400, detail="terminal must be 'dom' or 'intl'"
+        )
 
     cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
     airport_iata = cfg["iata"]
