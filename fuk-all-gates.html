@@ -201,10 +201,7 @@
       cursor: pointer;
       font-size: 16px;
     }
-    .modal-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
-    .detail-hero { padding: 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); }
-    .detail-hero-sub { font-size: 12px; color: var(--muted); }
-    .detail-hero-main { font-size: 18px; font-weight: 800; margin-top: 2px; }
+    .modal-body { padding: 16px 18px; }
     .detail-grid { display: grid; grid-template-columns: 124px 1fr; gap: 8px 12px; font-size: 13px; }
     .detail-label { color: var(--muted); font-weight: 700; }
     .detail-val { color: var(--text); font-variant-numeric: tabular-nums; word-break: break-word; }
@@ -297,13 +294,16 @@
 
     function parseFlightCode(flight) {
       const clean = String(flight || "").replaceAll(" ", "").trim().toUpperCase();
-      if (!clean) return { raw: "", formatted: "OPEN" };
+      if (!clean) return { raw: "", carrier: "", number: "", airlineName: "", formatted: "OPEN" };
       const match = clean.match(/^([A-Z0-9]{2})(\d+[A-Z]?)$/);
-      if (!match) return { raw: clean, formatted: clean };
+      if (!match) return { raw: clean, carrier: "", number: "", airlineName: "", formatted: clean };
       const [, carrier, number] = match;
       const airlineName = metaState.airlines[carrier] || "";
       return {
         raw: clean,
+        carrier,
+        number,
+        airlineName,
         formatted: airlineName ? `${airlineName} ${number}` : clean,
       };
     }
@@ -389,17 +389,14 @@
       const flightInfo = parseFlightCode(g.flight);
       const routeInfo = parseRoute(g.route);
       const cat = getGateCategory(g);
-      const termName = g.term === "intl" ? "INTERNATIONAL" : "DOMESTIC";
 
       document.getElementById("modalTitle").innerHTML =
         `GATE ${escapeHtml(g.id)} <span class="pill">${escapeHtml(cat)}</span>`;
 
       document.getElementById("modalBody").innerHTML = `
-        <div class="detail-hero">
-          <div class="detail-hero-sub">${escapeHtml(metaState.airport.icao)} · ${escapeHtml(termName)}</div>
-          <div class="detail-hero-main">${escapeHtml(flightInfo.formatted)}</div>
-        </div>
         <div class="detail-grid">
+          <div class="detail-label">Airline</div>
+          <div class="detail-val">${escapeHtml(flightInfo.airlineName || "-")}</div>
           <div class="detail-label">Flight (RAW)</div>
           <div class="detail-val">${escapeHtml(flightInfo.raw || "-")}</div>
           <div class="detail-label">Origin</div>
