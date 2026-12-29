@@ -643,4 +643,57 @@
         console.error("render failed:", err);
         const apronBox = document.getElementById("apronBox");
         if (apronBox) {
-          apronBox.textContent = "Render error: " + (err && err.message ? err.message : String(err
+          apronBox.textContent = "Render error: " + (err && err.message ? err.message : String(err));
+        }
+      }
+    }
+
+    async function fetchFeeds() {
+      if (location.protocol === "file:") {
+        document.getElementById("feedStatus").textContent = "LOCAL (NO API)";
+        return;
+      }
+      for (const term of ["dom", "intl"]) {
+        try {
+          const res = await fetch(`/api/gates/${term}`, { cache: "no-store" });
+          if (res.ok) apiData[term] = await res.json();
+        } catch (_) {}
+      }
+      render();
+    }
+
+    document.getElementById("filterBar").addEventListener("click", (e) => {
+      const btn = e.target.closest(".filter-btn");
+      if (!btn) return;
+      activeFilter = btn.dataset.filter || "ALL";
+      render();
+    });
+
+    document.getElementById("apronBox").addEventListener("click", (e) => {
+      const gateBtn = e.target.closest("button.gate");
+      if (!gateBtn) return;
+      const merged = getMergedGates();
+      const gate = merged[gateBtn.dataset.key];
+      if (gate) openGateModal(gate);
+    });
+
+    document.getElementById("modalCloseBtn").addEventListener("click", closeGateModal);
+    document.getElementById("detailModal").addEventListener("click", (e) => {
+      if (e.target.id === "detailModal") closeGateModal();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeGateModal();
+    });
+
+    document.getElementById("refreshBtn").addEventListener("click", fetchFeeds);
+
+    setInterval(() => {
+      document.getElementById("clock").textContent = new Date().toTimeString().slice(0, 8);
+    }, 1000);
+
+    render();
+    fetchFeeds();
+    setInterval(fetchFeeds, 60000);
+  </script>
+</body>
+</html>
