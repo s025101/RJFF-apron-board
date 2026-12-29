@@ -254,6 +254,7 @@
   </div>
 
   <script>
+    const FILTER_KEYS = ["OCC", "ARR", "DEP", "CHG", "OPEN"];
     const params = new URLSearchParams(location.search);
     let currentAirport = (params.get("airport") || "RJFF").toUpperCase();
 
@@ -269,7 +270,7 @@
       airports_3l: {}
     };
 
-    let activeFilter = "ALL";
+    let activeFilters = new Set(); // 空 = ALL
     let apiData = {
       dom: { assignments: {}, stale: false },
       intl: { assignments: {}, stale: false }
@@ -290,6 +291,11 @@
     function getGateCategory(g) {
       if (isChanged(g)) return "CHG";
       return { occupied: "OCC", arriving: "ARR", departing: "DEP", empty: "OPEN" }[g.status] || "OPEN";
+    }
+
+    function isFilterMatch(g) {
+      if (activeFilters.size === 0) return true;
+      return activeFilters.has(getGateCategory(g));
     }
 
     function parseFlightCode(flight) {
@@ -365,8 +371,11 @@
     }
 
     function updateFilterButtons() {
+      const isAll = activeFilters.size === 0;
       document.querySelectorAll("#filterBar .filter-btn").forEach(btn => {
-        btn.classList.toggle("active", btn.dataset.filter === activeFilter);
+        const key = btn.dataset.filter;
+        const active = key === "ALL" ? isAll : activeFilters.has(key);
+        btn.classList.toggle("active", active);
       });
     }
 
@@ -430,12 +439,15 @@
         { term: "intl", title: "INTERNATIONAL", ids: gatesByTerm.intl || [] },
       ];
 
+      const isAll = activeFilters.size === 0;
+      const filterSummary = isAll ? "ALL" : Array.from(activeFilters).join(" / ");
+
       apronBox.innerHTML = sections.map(sec => {
         const gates = sec.ids
           .map(id => merged[`${sec.term}:${id}`])
-          .filter(g => activeFilter === "ALL" || getGateCategory(g) === activeFilter);
+          .filter(g => isFilterMatch(g));
 
-        const countText = activeFilter === "ALL"
+        const countText = isAll
           ? `${sec.ids.length} spots`
           : `${gates.length} / ${sec.ids.length} spots`;
 
@@ -458,7 +470,7 @@
                 </button>
               `;
             }).join("")}</div>`
-          : `<div class="empty-filter-msg">No ${escapeHtml(activeFilter)} spots in ${escapeHtml(sec.title)}</div>`;
+          : `<div class="empty-filter-msg">No ${escapeHtml(filterSummary)} spots in ${escapeHtml(sec.title)}</div>`;
 
         return `
           <div class="terminal-section">
@@ -528,7 +540,17 @@
     document.getElementById("filterBar").addEventListener("click", (e) => {
       const btn = e.target.closest(".filter-btn");
       if (!btn) return;
-      activeFilter = btn.dataset.filter || "ALL";
+      const key = (btn.dataset.filter || "ALL").toUpperCase();
+
+      if (key === "ALL") {
+        activeFilters.clear();
+      } else if (FILTER_KEYS.includes(key)) {
+        if (activeFilters.has(key)) {
+          activeFilters.delete(key);
+        } else {
+          activeFilters.add(key);
+        }
+      }
       render();
     });
 
