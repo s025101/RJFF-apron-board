@@ -56,12 +56,7 @@
       cursor: pointer;
       font-size: 12px;
     }
-
-    main {
-      padding: 14px;
-      flex: 1;
-      min-height: 0;
-    }
+    main { padding: 14px; flex: 1; min-height: 0; }
     .map-card {
       background: var(--panel);
       border: 1px solid var(--line);
@@ -78,21 +73,10 @@
       justify-content: space-between;
       gap: 10px;
     }
-    .legend {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 14px;
-      font-size: 12px;
-      color: var(--muted);
-    }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
     .legend span { display: inline-flex; align-items: center; gap: 6px; }
     .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
-
-    .filter-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
+    .filter-bar { display: flex; flex-wrap: wrap; gap: 6px; }
     .filter-btn {
       background: var(--panel-2);
       color: var(--muted);
@@ -102,25 +86,9 @@
       cursor: pointer;
       font-size: 12px;
       font-weight: 700;
-      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
     }
-    .filter-btn:hover {
-      color: var(--text);
-      border-color: #475569;
-    }
-    .filter-btn.active {
-      background: #2563eb;
-      border-color: #60a5fa;
-      color: #ffffff;
-    }
-
-    .apron-box {
-      background: #e9eef5;
-      color: #0f172a;
-      border-radius: 8px;
-      padding: 12px;
-      overflow-x: auto;
-    }
+    .filter-btn.active { background: #2563eb; border-color: #60a5fa; color: #fff; }
+    .apron-box { background: #e9eef5; color: #0f172a; border-radius: 8px; padding: 12px; overflow-x: auto; }
     .terminal-section { margin-bottom: 16px; }
     .terminal-section:last-child { margin-bottom: 0; }
     .terminal-label {
@@ -132,11 +100,7 @@
       display: flex;
       justify-content: space-between;
     }
-    .gates-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
-      gap: 8px;
-    }
+    .gates-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
     .empty-filter-msg {
       padding: 18px;
       text-align: center;
@@ -155,15 +119,6 @@
       padding: 8px;
       text-align: left;
       cursor: pointer;
-      transition: transform 0.12s ease, box-shadow 0.12s ease;
-    }
-    button.gate:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
-    }
-    button.gate:focus-visible {
-      outline: 3px solid #2563eb;
-      outline-offset: 2px;
     }
     .gate.status-occupied { border-color: var(--occ); background: #fef2f2; }
     .gate.status-arriving { border-color: var(--arr); background: #fffbeb; }
@@ -171,14 +126,7 @@
     .gate.status-changed { border-color: #d97706; background: #fffbeb; }
     .gate-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 4px; }
     .gate-id { font-weight: 800; font-size: 14px; color: #0f172a; }
-    .gate-badge {
-      font-size: 10px;
-      padding: 1px 6px;
-      border-radius: 999px;
-      color: #fff;
-      font-weight: 700;
-      white-space: nowrap;
-    }
+    .gate-badge { font-size: 10px; padding: 1px 6px; border-radius: 999px; color: #fff; font-weight: 700; }
     .status-occupied .gate-badge { background: var(--occ); }
     .status-arriving .gate-badge { background: var(--arr); color: #111827; }
     .status-departing .gate-badge { background: var(--dep); color: #052e16; }
@@ -199,22 +147,11 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .gate-time {
-      margin-top: 4px;
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      color: #1e293b;
-      line-height: 1.35;
-    }
-    .time-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 6px;
-    }
+    .gate-time { margin-top: 4px; font-size: 11px; font-variant-numeric: tabular-nums; color: #1e293b; line-height: 1.35; }
+    .time-row { display: flex; justify-content: space-between; gap: 6px; }
     .time-label { color: #64748b; font-weight: 700; }
     .time-changed { color: #b45309; font-weight: 800; }
 
-    /* Detail Modal */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -232,7 +169,6 @@
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: 12px;
-      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
       overflow: hidden;
     }
     .modal-header {
@@ -244,14 +180,7 @@
       background: var(--panel-2);
       border-bottom: 1px solid var(--line);
     }
-    .modal-title {
-      margin: 0;
-      font-size: 16px;
-      font-weight: 800;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
+    .modal-title { margin: 0; font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
     .modal-close {
       background: transparent;
       color: var(--muted);
@@ -261,36 +190,19 @@
       height: 30px;
       cursor: pointer;
       font-size: 16px;
-      line-height: 1;
     }
-    .modal-close:hover { color: var(--text); border-color: #475569; }
-    .modal-body {
-      padding: 16px 18px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-    .detail-hero {
-      padding: 12px;
-      border-radius: 8px;
-      background: var(--panel-2);
-      border: 1px solid var(--line);
-    }
+    .modal-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+    .detail-hero { padding: 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); }
     .detail-hero-sub { font-size: 12px; color: var(--muted); }
     .detail-hero-main { font-size: 18px; font-weight: 800; margin-top: 2px; }
-    .detail-grid {
-      display: grid;
-      grid-template-columns: 124px 1fr;
-      gap: 8px 12px;
-      font-size: 13px;
-    }
+    .detail-grid { display: grid; grid-template-columns: 124px 1fr; gap: 8px 12px; font-size: 13px; }
     .detail-label { color: var(--muted); font-weight: 700; }
     .detail-val { color: var(--text); font-variant-numeric: tabular-nums; word-break: break-word; }
   </style>
 </head>
 <body>
   <header>
-    <h1>GATE MAP (RJFF)</h1>
+    <h1 id="pageTitle">GATE MAP (RJFF)</h1>
     <div class="controls">
       <button id="refreshBtn" class="action">REFRESH</button>
       <span id="feedStatus" class="pill">LOADING...</span>
@@ -332,103 +244,18 @@
   </div>
 
   <script>
-    const DOM_GATES = [
-      "1","1L","1R","2","3","4","5","6","6L","6R","7","8","9","10",
-      "11","11L","11R","12","12L","12R","13","14","15","16","17","18",
-      "19","20","21","22","23","24","25","26","27","28","29","30",
-      "31","32","32L","32R","81","82"
-    ];
-    const INTL_GATES = [
-      "47","48","48L","48R","49","49L","49R",
-      "50","50L","50R","51","51L","51R","52","52L","52R",
-      "53","54","55","56","57","58","59","501","502","503","504","505"
-    ];
+    const params = new URLSearchParams(location.search);
+    const currentAirport = (params.get("airport") || "RJFF").toUpperCase();
 
-    const AIRLINE_NAMES = {
-      JL: "Japan Airlines (JAL)",
-      NH: "All Nippon Airways (ANA)",
-      MM: "Peach Aviation",
-      BC: "Skymark Airlines",
-      "7G": "StarFlyer",
-      GK: "Jetstar Japan",
-      IJ: "Spring Japan",
-      FW: "IBEX Airlines",
-      OC: "Oriental Air Bridge",
-      NU: "Japan Transocean Air",
-      KE: "Korean Air",
-      OZ: "Asiana Airlines",
-      TW: "T'way Air",
-      LJ: "Jin Air",
-      "7C": "Jeju Air",
-      BX: "Air Busan",
-      ZE: "Eastar Jet",
-      CX: "Cathay Pacific",
-      UO: "HK Express",
-      CI: "China Airlines",
-      BR: "EVA Air",
-      IT: "Tigerair Taiwan",
-      JX: "STARLUX Airlines",
-      SQ: "Singapore Airlines",
-      TR: "Scoot",
-      TG: "Thai Airways",
-      VN: "Vietnam Airlines",
-      MU: "China Eastern Airlines",
-      CA: "Air China",
-      CZ: "China Southern Airlines",
-      PR: "Philippine Airlines",
-    };
-
-    const AIRPORT_NAMES = {
-      FUK: "Fukuoka",
-      HND: "Tokyo Haneda",
-      NRT: "Tokyo Narita",
-      ITM: "Osaka Itami",
-      KIX: "Osaka Kansai",
-      CTS: "Sapporo",
-      OKA: "Okinawa",
-      NGO: "Nagoya",
-      SDJ: "Sendai",
-      KOJ: "Kagoshima",
-      KMJ: "Kumamoto",
-      NGS: "Nagasaki",
-      OIT: "Oita",
-      MYJ: "Matsuyama",
-      TAK: "Takamatsu",
-      KCZ: "Kochi",
-      HIJ: "Hiroshima",
-      OKJ: "Okayama",
-      MMJ: "Matsumoto",
-      TOY: "Toyama",
-      KMQ: "Komatsu",
-      KIJ: "Niigata",
-      AOJ: "Aomori",
-      HKD: "Hakodate",
-      AKJ: "Asahikawa",
-      KUH: "Kushiro",
-      OBO: "Obihiro",
-      ISG: "Ishigaki",
-      MMY: "Miyako",
-      ICN: "Seoul Incheon",
-      GMP: "Seoul Gimpo",
-      PUS: "Busan",
-      TAE: "Daegu",
-      CJU: "Jeju",
-      TPE: "Taipei Taoyuan",
-      TSA: "Taipei Songshan",
-      KHH: "Kaohsiung",
-      HKG: "Hong Kong",
-      MFM: "Macau",
-      SIN: "Singapore",
-      BKK: "Bangkok Suvarnabhumi",
-      DMK: "Bangkok Don Mueang",
-      HAN: "Hanoi",
-      SGN: "Ho Chi Minh City",
-      MNL: "Manila",
-      PVG: "Shanghai Pudong",
-      PEK: "Beijing",
-      CAN: "Guangzhou",
-      HNL: "Honolulu",
-      GUM: "Guam",
+    let metaState = {
+      airport: {
+        icao: currentAirport,
+        iata: currentAirport === "RJFF" ? "FUK" : currentAirport,
+        name: currentAirport,
+        gates: { dom: [], intl: [] }
+      },
+      airlines: {},
+      airports_3l: {}
     };
 
     let activeFilter = "ALL";
@@ -454,24 +281,15 @@
       return { occupied: "OCC", arriving: "ARR", departing: "DEP", empty: "OPEN" }[g.status] || "OPEN";
     }
 
-    function statusLabel(g) {
-      return getGateCategory(g);
-    }
-
     function parseFlightCode(flight) {
       const clean = String(flight || "").replaceAll(" ", "").trim().toUpperCase();
-      if (!clean) return { raw: "", carrier: "", number: "", airlineName: "", formatted: "OPEN" };
+      if (!clean) return { raw: "", formatted: "OPEN" };
       const match = clean.match(/^([A-Z0-9]{2})(\d+[A-Z]?)$/);
-      if (!match) {
-        return { raw: clean, carrier: "", number: "", airlineName: "", formatted: clean };
-      }
+      if (!match) return { raw: clean, formatted: clean };
       const [, carrier, number] = match;
-      const airlineName = AIRLINE_NAMES[carrier] || "";
+      const airlineName = metaState.airlines[carrier] || "";
       return {
         raw: clean,
-        carrier,
-        number,
-        airlineName,
         formatted: airlineName ? `${airlineName} ${number}` : clean,
       };
     }
@@ -479,8 +297,8 @@
     function formatAirport(code) {
       const c = String(code || "").trim().toUpperCase();
       if (!c || c === "?") return "Unknown";
-      const name = AIRPORT_NAMES[c];
-      return name ? `${name} (${c})` : c;
+      const city = metaState.airports_3l[c];
+      return city ? `${city} (${c})` : c;
     }
 
     function parseRoute(route) {
@@ -489,12 +307,8 @@
       const orig = parts[0] ? parts[0].toUpperCase() : "";
       const dest = parts[1] ? parts[1].toUpperCase() : "";
       return {
-        raw,
-        orig,
-        dest,
         origLabel: formatAirport(orig),
         destLabel: formatAirport(dest),
-        formatted: (orig || dest) ? `${formatAirport(orig)} → ${formatAirport(dest)}` : "-",
       };
     }
 
@@ -505,29 +319,21 @@
           <div class="time-row"><span class="time-label">ETD</span><span>--:--</span></div>
         `;
       }
-      const stdText = g.std ? escapeHtml(g.std) : "--:--";
-      const etdText = g.etd ? escapeHtml(g.etd) : "--:--";
       const etdClass = isChanged(g) ? "time-changed" : "";
       return `
-        <div class="time-row"><span class="time-label">STD</span><span>${stdText}</span></div>
-        <div class="time-row"><span class="time-label">ETD</span><span class="${etdClass}">${etdText}</span></div>
+        <div class="time-row"><span class="time-label">STD</span><span>${escapeHtml(g.std || "--:--")}</span></div>
+        <div class="time-row"><span class="time-label">ETD</span><span class="${etdClass}">${escapeHtml(g.etd || "--:--")}</span></div>
       `;
     }
 
     function getMergedGates() {
       const merged = {};
+      const gates = metaState.airport.gates || { dom: [], intl: [] };
       for (const term of ["dom", "intl"]) {
-        const pool = term === "dom" ? DOM_GATES : INTL_GATES;
+        const pool = gates[term] || [];
         const assigns = (apiData[term] && apiData[term].assignments) || {};
         for (const id of pool) {
-          const base = assigns[id] || {
-            status: "empty",
-            flight: "",
-            aircraft: "",
-            route: "",
-            std: null,
-            etd: null,
-          };
+          const base = assigns[id] || { status: "empty", flight: "", aircraft: "", route: "", std: null, etd: null };
           merged[`${term}:${id}`] = {
             term,
             id,
@@ -579,7 +385,6 @@
           <div class="detail-val">${g.flight ? (g.estimated ? "Radar Estimate (EST)" : "Schedule (SCH)") : "Open Spot"}</div>
         </div>
       `;
-
       document.getElementById("detailModal").classList.add("open");
     }
 
@@ -588,63 +393,67 @@
     }
 
     function render() {
-      try {
-        updateFilterButtons();
-        const merged = getMergedGates();
-        const apronBox = document.getElementById("apronBox");
-        const sections = [
-          { term: "dom", title: "DOMESTIC", ids: DOM_GATES },
-          { term: "intl", title: "INTERNATIONAL", ids: INTL_GATES },
-        ];
+      updateFilterButtons();
+      document.getElementById("pageTitle").textContent = `GATE MAP (${metaState.airport.icao})`;
+      document.title = `GATE MAP (${metaState.airport.icao})`;
 
-        apronBox.innerHTML = sections.map(sec => {
-          const gates = sec.ids
-            .map(id => merged[`${sec.term}:${id}`])
-            .filter(g => activeFilter === "ALL" || getGateCategory(g) === activeFilter);
+      const merged = getMergedGates();
+      const apronBox = document.getElementById("apronBox");
+      const gatesByTerm = metaState.airport.gates || { dom: [], intl: [] };
+      const sections = [
+        { term: "dom", title: "DOMESTIC", ids: gatesByTerm.dom || [] },
+        { term: "intl", title: "INTERNATIONAL", ids: gatesByTerm.intl || [] },
+      ];
 
-          const countText = activeFilter === "ALL"
-            ? `${sec.ids.length} spots`
-            : `${gates.length} / ${sec.ids.length} spots`;
+      apronBox.innerHTML = sections.map(sec => {
+        const gates = sec.ids
+          .map(id => merged[`${sec.term}:${id}`])
+          .filter(g => activeFilter === "ALL" || getGateCategory(g) === activeFilter);
 
-          const gridHtml = gates.length
-            ? `<div class="gates-grid">${gates.map(g => {
-                const cls = isChanged(g) ? "status-changed" : `status-${g.status}`;
-                const acHtml = g.aircraft
-                  ? `<div class="gate-aircraft" title="${escapeHtml(g.aircraft)}">${escapeHtml(g.aircraft)}</div>`
-                  : "";
-                return `
-                  <button type="button" class="gate ${cls}" data-key="${escapeHtml(`${sec.term}:${g.id}`)}">
-                    <div class="gate-top">
-                      <span class="gate-id">${escapeHtml(g.id)}</span>
-                      <span class="gate-badge">${escapeHtml(statusLabel(g))}</span>
-                    </div>
-                    <div class="gate-flight">${escapeHtml(g.flight || "OPEN")}</div>
-                    <div class="gate-route">${escapeHtml(g.route || "-")}</div>
-                    ${acHtml}
-                    <div class="gate-time">${formatTimeHtml(g)}</div>
-                  </button>
-                `;
-              }).join("")}</div>`
-            : `<div class="empty-filter-msg">No ${escapeHtml(activeFilter)} spots in ${escapeHtml(sec.title)}</div>`;
+        const countText = activeFilter === "ALL"
+          ? `${sec.ids.length} spots`
+          : `${gates.length} / ${sec.ids.length} spots`;
 
-          return `
-            <div class="terminal-section">
-              <div class="terminal-label"><span>${sec.title}</span><span>${countText}</span></div>
-              ${gridHtml}
-            </div>
-          `;
-        }).join("");
+        const gridHtml = gates.length
+          ? `<div class="gates-grid">${gates.map(g => {
+              const cls = isChanged(g) ? "status-changed" : `status-${g.status}`;
+              const acHtml = g.aircraft
+                ? `<div class="gate-aircraft" title="${escapeHtml(g.aircraft)}">${escapeHtml(g.aircraft)}</div>`
+                : "";
+              return `
+                <button type="button" class="gate ${cls}" data-key="${escapeHtml(`${sec.term}:${g.id}`)}">
+                  <div class="gate-top">
+                    <span class="gate-id">${escapeHtml(g.id)}</span>
+                    <span class="gate-badge">${escapeHtml(getGateCategory(g))}</span>
+                  </div>
+                  <div class="gate-flight">${escapeHtml(g.flight || "OPEN")}</div>
+                  <div class="gate-route">${escapeHtml(g.route || "-")}</div>
+                  ${acHtml}
+                  <div class="gate-time">${formatTimeHtml(g)}</div>
+                </button>
+              `;
+            }).join("")}</div>`
+          : `<div class="empty-filter-msg">No ${escapeHtml(activeFilter)} spots in ${escapeHtml(sec.title)}</div>`;
 
-        const anyStale = (apiData.dom && apiData.dom.stale) || (apiData.intl && apiData.intl.stale);
-        const statusPill = document.getElementById("feedStatus");
-        statusPill.textContent = anyStale ? "API: CACHED" : "API: LIVE";
-        statusPill.className = anyStale ? "pill warn" : "pill";
-      } catch (err) {
-        console.error("render failed:", err);
-        const apronBox = document.getElementById("apronBox");
-        if (apronBox) {
-          apronBox.textContent = "Render error: " + (err && err.message ? err.message : String(err));
-        }
+        return `
+          <div class="terminal-section">
+            <div class="terminal-label"><span>${sec.title}</span><span>${countText}</span></div>
+            ${gridHtml}
+          </div>
+        `;
+      }).join("");
+
+      const anyStale = (apiData.dom && apiData.dom.stale) || (apiData.intl && apiData.intl.stale);
+      const statusPill = document.getElementById("feedStatus");
+      statusPill.textContent = anyStale ? "API: CACHED" : "API: LIVE";
+      statusPill.className = anyStale ? "pill warn" : "pill";
+    }
+
+    async function loadMeta() {
+      if (location.protocol === "file:") return;
+      const res = await fetch(`/api/meta?airport=${encodeURIComponent(currentAirport)}`, { cache: "no-store" });
+      if (res.ok) {
+        metaState = await res.json();
       }
     }
 
@@ -653,9 +462,11 @@
         document.getElementById("feedStatus").textContent = "LOCAL (NO API)";
         return;
       }
+      await loadMeta();
       for (const term of ["dom", "intl"]) {
         try {
-          const res = await fetch(`/api/gates/${term}`, { cache: "no-store" });
+          const q = new URLSearchParams({ airport: currentAirport });
+          const res = await fetch(`/api/gates/${term}?${q.toString()}`, { cache: "no-store" });
           if (res.ok) apiData[term] = await res.json();
         } catch (_) {}
       }
@@ -672,8 +483,7 @@
     document.getElementById("apronBox").addEventListener("click", (e) => {
       const gateBtn = e.target.closest("button.gate");
       if (!gateBtn) return;
-      const merged = getMergedGates();
-      const gate = merged[gateBtn.dataset.key];
+      const gate = getMergedGates()[gateBtn.dataset.key];
       if (gate) openGateModal(gate);
     });
 
@@ -684,14 +494,12 @@
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") closeGateModal();
     });
-
     document.getElementById("refreshBtn").addEventListener("click", fetchFeeds);
 
     setInterval(() => {
       document.getElementById("clock").textContent = new Date().toTimeString().slice(0, 8);
     }, 1000);
 
-    render();
     fetchFeeds();
     setInterval(fetchFeeds, 60000);
   </script>
