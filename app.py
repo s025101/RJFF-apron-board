@@ -11,6 +11,7 @@ from urllib.request import urlopen
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("rjff_board")
@@ -39,10 +40,14 @@ logger.info(
 )
 
 BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data"
+AIRPORTS_DIR = DATA_DIR / "airports"
+SHARED_DIR = DATA_DIR / "shared"
+
 CACHE_TTL_SEC = int(os.getenv("FR24_CACHE_TTL_SEC", "180"))
 RATE_LIMIT_COOLDOWN_SEC = int(os.getenv("FR24_429_COOLDOWN_SEC", "120"))
-RJFF_BOUNDS = os.getenv("RJFF_BOUNDS", "33.85,33.30,130.15,130.75")
-REQUIRE_FUK_ROUTE = os.getenv("RJFF_REQUIRE_FUK_ROUTE", "0") == "1"
+DEFAULT_AIRPORT_ICAO = os.getenv("DEFAULT_AIRPORT_ICAO", "RJFF").upper()
+REQUIRE_ROUTE_MATCH = os.getenv("RJFF_REQUIRE_FUK_ROUTE", "0") == "1"
 
 DESKTOP_FB_BASE_URL = os.getenv(
     "DESKTOP_FB_BASE_URL",
@@ -50,65 +55,71 @@ DESKTOP_FB_BASE_URL = os.getenv(
 ).rstrip("/")
 FB_CACHE_TTL_SEC = int(os.getenv("FB_CACHE_TTL_SEC", "180"))
 
-DOMESTIC_IATA_CODES = {
-    "AKJ", "AOJ", "ASJ", "AXT", "CTS", "FKS", "FSZ", "FUK", "GAJ", "HAC",
-    "HKD", "HND", "IBR", "ISG", "ITM", "IWJ", "IWK", "IZO", "KCZ", "KIX",
-    "KKJ", "KMJ", "KMQ", "KOJ", "KUH", "MMB", "MMJ", "MYJ", "MBE", "NGO",
-    "NGS", "NKM", "NRT", "NTQ", "OIT", "OKA", "OKJ", "ONJ", "OSA", "SDJ",
-    "SHB", "SHM", "TAK", "TKS", "TOY", "TSJ", "UBJ",
-}
 
-DOM_GATES = [
-    "1", "1L", "1R", "2", "3", "4", "5", "6", "6L", "6R", "7", "8", "9", "10",
-    "11", "11L", "11R", "12", "12L", "12R", "13", "14", "15", "16", "17", "18",
-    "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30",
-    "31", "32", "32L", "32R", "81", "82",
-]
-INTL_GATES = [
-    "53", "54", "55", "56", "57", "58", "59", "47",
-    "48", "48L", "48R", "49", "49L", "49R",
-    "50", "50L", "50R", "51", "51L", "51R",
-    "52", "52L", "52R",
-    "501", "502", "503", "504", "505",
-]
+def _load_json(path: Path) -> dict[str, Any]:
+    with path.open("r", encoding="utf-8") as f:
+        return json.load(f)
 
-app = FastAPI(title="RJFF / FUK Gate Map API")
+
+AIRLINES_2L: dict[str, str] = _load_json(SHARED_DIR / "airlines.json")
+AIRPORTS_3L: dict[str, str] = _load_json(SHARED_DIR / "airports_3l.json")
+
+
+def _load_airport_config(icao: str) -> dict[str, Any]:
+    code = (icao or DEFAULT_AIRPORT_ICAO).strip().upper()
+    path = AIRPORTS_DIR / f"{code}.json"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"Airport config not found: {code}")
+    cfg = _load_json(path)
+    cfg["icao"] = code
+    cfg["iata"] = str(cfg.get("iata") or "").upper()
+    cfg["bounds"] = os.getenv("RJFF_BOUNDS") if code == "RJFF" and os.getenv("RJFF_BOUNDS") else cfg.get("bounds", "33.85,33.30,130.15,130.75")
+    cfg["domestic_iata_set"] = {str(x).upper() for x in cfg.get("domestic_iata_codes", [])}
+    return cfg
+
+
+DEFAULT_AIRPORT = _load_airport_config(DEFAULT_AIRPORT_ICAO)
+
+app = FastAPI(title="Airport Gate Map API")
+if DATA_DIR.exists():
+    app.mount("/data", StaticFiles(directory=str(DATA_DIR)), name="data")
+
 fr_api = FlightRadar24API() if FlightRadar24API is not None else None
 
 # bounds -> (timestamp, flights_list, warning_or_None, cooldown_until)
 _bounds_cache: dict[str, tuple[float, list[Any], str | None, float]] = {}
-_fb_departures_cache: dict[str, Any] = {"ts": 0.0, "rows": []}
+_fb_departures_cache: dict[str, dict[str, Any]] = {}
 
 
 def _norm_flight(code: str) -> str:
     return (code or "").replace(" ", "").strip().upper()
 
 
-def _is_domestic_code(code: str) -> bool:
+def _is_domestic_code(code: str, dom_iata_set: set[str]) -> bool:
     c = (code or "").strip().upper()
     if not c:
         return False
-    return c in DOMESTIC_IATA_CODES or c.startswith(("RJ", "RO"))
+    return c in dom_iata_set or c.startswith(("RJ", "RO"))
 
 
-def _is_intl_flight(orig: str, dest: str) -> bool:
+def _is_intl_flight(orig: str, dest: str, dom_iata_set: set[str]) -> bool:
     o = (orig or "").strip().upper()
     d = (dest or "").strip().upper()
     if not o and not d:
         return False
-    if o and not _is_domestic_code(o):
+    if o and not _is_domestic_code(o, dom_iata_set):
         return True
-    if d and not _is_domestic_code(d):
+    if d and not _is_domestic_code(d, dom_iata_set):
         return True
     return False
 
 
-def _determine_status(orig: str, dest: str, gspeed: int) -> str:
+def _determine_status(orig: str, dest: str, gspeed: int, airport_iata: str) -> str:
     if gspeed < 15:
         return "occupied"
-    if orig == "FUK":
+    if orig == airport_iata:
         return "departing"
-    if dest == "FUK":
+    if dest == airport_iata:
         return "arriving"
     return "nearby"
 
@@ -167,15 +178,16 @@ def _fetch_flights_cached(bounds: str) -> tuple[list[Any], str | None, bool]:
         return prev_flights, warning, True
 
 
-def _fetch_desktop_fuk_departures() -> list[dict[str, Any]]:
+def _fetch_desktop_departures(airport_cfg: dict[str, Any]) -> list[dict[str, Any]]:
+    airport_iata = str(airport_cfg.get("desktop_fb_airport") or airport_cfg["iata"]).upper()
+    dom_iata_set = airport_cfg["domestic_iata_set"]
     now = time.time()
-    if (
-        _fb_departures_cache["rows"]
-        and (now - _fb_departures_cache["ts"]) <= FB_CACHE_TTL_SEC
-    ):
-        return _fb_departures_cache["rows"]
+    cache = _fb_departures_cache.get(airport_iata) or {"ts": 0.0, "rows": []}
 
-    query = urlencode({"airport": "FUK", "type": "departures"})
+    if cache["rows"] and (now - cache["ts"]) <= FB_CACHE_TTL_SEC:
+        return cache["rows"]
+
+    query = urlencode({"airport": airport_iata, "type": "departures"})
     url = f"{DESKTOP_FB_BASE_URL}/api/flights?{query}"
 
     try:
@@ -192,7 +204,7 @@ def _fetch_desktop_fuk_departures() -> list[dict[str, Any]]:
             dest = str(r.get("destinationSub") or "").strip().upper()
             country = str(r.get("destinationCountry") or "").strip().upper()
             is_intl = bool(country and country != "JP") or (
-                bool(dest) and not _is_domestic_code(dest)
+                bool(dest) and not _is_domestic_code(dest, dom_iata_set)
             )
 
             sched_ts = r.get("scheduleTime")
@@ -220,15 +232,12 @@ def _fetch_desktop_fuk_departures() -> list[dict[str, Any]]:
                 }
             )
 
-        if rows or not _fb_departures_cache["rows"]:
-            _fb_departures_cache["ts"] = now
-            _fb_departures_cache["rows"] = rows
-        return _fb_departures_cache["rows"]
+        if rows or not cache["rows"]:
+            _fb_departures_cache[airport_iata] = {"ts": now, "rows": rows}
+        return _fb_departures_cache[airport_iata]["rows"]
     except Exception:
-        logger.exception(
-            "Failed to fetch desktop-flightboard departures from %s", url
-        )
-        return _fb_departures_cache["rows"]
+        logger.exception("Failed to fetch desktop-flightboard departures from %s", url)
+        return cache["rows"]
 
 
 def _html_response(*candidates: str) -> FileResponse:
@@ -246,13 +255,42 @@ def health() -> dict[str, Any]:
     return {
         "ok": True,
         "provider": "FlightRadarAPI",
+        "default_airport": DEFAULT_AIRPORT["icao"],
         "desktop_fb_base_url": DESKTOP_FB_BASE_URL,
         "import_source": FR24_IMPORT_SOURCE,
         "import_error": FR24_IMPORT_ERROR,
-        "bounds": RJFF_BOUNDS,
-        "require_fuk_route": REQUIRE_FUK_ROUTE,
+        "bounds": DEFAULT_AIRPORT["bounds"],
+        "require_fuk_route": REQUIRE_ROUTE_MATCH,
         "cache_ttl_sec": CACHE_TTL_SEC,
         "cooldown_sec": RATE_LIMIT_COOLDOWN_SEC,
+    }
+
+
+@app.get("/api/meta")
+def meta(airport: str | None = None) -> dict[str, Any]:
+    cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
+    return {
+        "airport": {
+            "icao": cfg["icao"],
+            "iata": cfg["iata"],
+            "name": cfg.get("name", cfg["icao"]),
+            "bounds": cfg["bounds"],
+            "gates": cfg.get("gates", {"dom": [], "intl": []}),
+        },
+        "airlines": AIRLINES_2L,
+        "airports_3l": AIRPORTS_3L,
+    }
+
+
+@app.get("/api/airports/{icao}")
+def airport_meta(icao: str) -> dict[str, Any]:
+    cfg = _load_airport_config(icao)
+    return {
+        "icao": cfg["icao"],
+        "iata": cfg["iata"],
+        "name": cfg.get("name", cfg["icao"]),
+        "bounds": cfg["bounds"],
+        "gates": cfg.get("gates", {"dom": [], "intl": []}),
     }
 
 
@@ -272,15 +310,19 @@ def serve_all() -> FileResponse:
 
 
 @app.get("/api/gates/{terminal}")
-def gates_feed(terminal: str) -> JSONResponse:
+def gates_feed(terminal: str, airport: str | None = None) -> JSONResponse:
     term = terminal.lower()
     if term not in ("dom", "intl"):
-        raise HTTPException(
-            status_code=400, detail="terminal must be 'dom' or 'intl'"
-        )
+        raise HTTPException(status_code=400, detail="terminal must be 'dom' or 'intl'")
 
-    flights, warning, stale = _fetch_flights_cached(RJFF_BOUNDS)
-    schedule_rows = _fetch_desktop_fuk_departures()
+    cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
+    bounds = cfg["bounds"]
+    airport_iata = cfg["iata"]
+    dom_iata_set = cfg["domestic_iata_set"]
+    pool: list[str] = list((cfg.get("gates") or {}).get(term, []))
+
+    flights, warning, stale = _fetch_flights_cached(bounds)
+    schedule_rows = _fetch_desktop_departures(cfg)
     sched_by_flight = {
         r["flight_key"]: r for r in schedule_rows if r.get("flight_key")
     }
@@ -301,11 +343,11 @@ def gates_feed(terminal: str) -> JSONResponse:
         orig = (getattr(f, "origin_airport_iata", "") or "").upper()
         dest = (getattr(f, "destination_airport_iata", "") or "").upper()
 
-        if REQUIRE_FUK_ROUTE and (orig or dest) and "FUK" not in (orig, dest):
+        if REQUIRE_ROUTE_MATCH and (orig or dest) and airport_iata not in (orig, dest):
             skipped["not_fuk_route"] += 1
             continue
 
-        is_intl = _is_intl_flight(orig, dest)
+        is_intl = _is_intl_flight(orig, dest, dom_iata_set)
         if term == "intl" and not is_intl and (orig or dest):
             skipped["wrong_terminal"] += 1
             continue
@@ -331,15 +373,13 @@ def gates_feed(terminal: str) -> JSONResponse:
                 "dest": dest,
                 "alt": alt,
                 "gspeed": gspeed,
-                "status": _determine_status(orig, dest, gspeed),
+                "status": _determine_status(orig, dest, gspeed, airport_iata),
             }
         )
 
-    pool = INTL_GATES if term == "intl" else DOM_GATES
     assignments: dict[str, dict[str, Any]] = {}
     used_gates: set[str] = set()
 
-    # 1. スケジュール側の gate がプールにあれば優先反映
     for r in schedule_rows:
         if (term == "intl") != bool(r.get("is_intl")):
             continue
@@ -350,13 +390,12 @@ def gates_feed(terminal: str) -> JSONResponse:
                 "status": "departing",
                 "flight": r["flight"],
                 "aircraft": r.get("aircraft") or "",
-                "route": f"FUK → {r['dest']}",
+                "route": f"{airport_iata} → {r['dest']}",
                 "std": r.get("std"),
                 "etd": r.get("etd"),
                 "estimated": False,
             }
 
-    # 2. 残りのレーダー捕捉機を空きゲートへ補完
     rem_pool = [g for g in pool if g not in used_gates]
     for idx, item in enumerate(nearby[: len(rem_pool)]):
         gate_id = rem_pool[idx]
@@ -368,15 +407,14 @@ def gates_feed(terminal: str) -> JSONResponse:
             "route": f"{item['orig'] or '?'} → {item['dest'] or '?'}",
             "std": matched.get("std") if matched else None,
             "etd": matched.get("etd") if matched else None,
-            "alt": item["alt"],
-            "gspeed": item["gspeed"],
             "estimated": True,
         }
 
     payload: dict[str, Any] = {
+        "airport": cfg["icao"],
         "terminal": term,
         "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
-        "bounds": RJFF_BOUNDS,
+        "bounds": bounds,
         "raw_count": len(flights),
         "skipped": skipped,
         "nearby_count": len(nearby),
@@ -390,23 +428,24 @@ def gates_feed(terminal: str) -> JSONResponse:
 
 
 @app.get("/api/departures/{terminal}")
-def departures_feed(terminal: str) -> JSONResponse:
+def departures_feed(terminal: str, airport: str | None = None) -> JSONResponse:
     term = terminal.lower()
     if term not in ("dom", "intl"):
-        raise HTTPException(
-            status_code=400, detail="terminal must be 'dom' or 'intl'"
-        )
+        raise HTTPException(status_code=400, detail="terminal must be 'dom' or 'intl'")
 
-    flights, warning, stale = _fetch_flights_cached(RJFF_BOUNDS)
-    schedule_rows = _fetch_desktop_fuk_departures()
+    cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
+    airport_iata = cfg["iata"]
+
+    flights, warning, stale = _fetch_flights_cached(cfg["bounds"])
+    schedule_rows = _fetch_desktop_departures(cfg)
 
     radar_by_key: dict[str, dict[str, Any]] = {}
     for f in flights:
         orig = (getattr(f, "origin_airport_iata", "") or "").upper()
         dest = (getattr(f, "destination_airport_iata", "") or "").upper()
-        if dest == "FUK" and orig != "FUK":
+        if dest == airport_iata and orig != airport_iata:
             continue
-        if orig and orig != "FUK":
+        if orig and orig != airport_iata:
             continue
         label = (
             getattr(f, "callsign", None) or getattr(f, "number", None) or ""
@@ -443,6 +482,7 @@ def departures_feed(terminal: str) -> JSONResponse:
 
     return JSONResponse(
         {
+            "airport": cfg["icao"],
             "terminal": term,
             "updated_at": datetime.now(timezone.utc).strftime("%H:%M:%S UTC"),
             "departures_count": len(departures),
