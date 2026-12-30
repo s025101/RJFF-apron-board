@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -84,6 +85,13 @@ def _load_airport_config(icao: str) -> dict[str, Any]:
     cfg["domestic_iata_set"] = {
         str(x).upper() for x in cfg.get("domestic_iata_codes", [])
     }
+    gates_raw = cfg.get("gates")
+    if not isinstance(gates_raw, dict):
+        gates_raw = {"dom": [], "intl": []}
+    cfg["gates"] = {
+        str(k).lower(): [str(g) for g in (v or [])]
+        for k, v in gates_raw.items()
+    }
     return cfg
 
 
@@ -142,6 +150,22 @@ def _fmt_jst_hm(ts: Any) -> str | None:
         return dt.strftime("%H:%M")
     except (TypeError, ValueError, OSError):
         return None
+
+
+def _normalize_terminal_key(terminal_raw: str) -> str:
+    s = (terminal_raw or "").strip().lower()
+    if not s:
+        return ""
+    m = re.search(r"(\d+)", s)
+    if m:
+        return f"t{int(m.group(1))}"
+    if "cargo" in s:
+        return "cargo"
+    if "intl" in s or "international" in s:
+        return "intl"
+    if "dom" in s or "domestic" in s:
+        return "dom"
+    return s
 
 
 def _fetch_flights_cached(bounds: str) -> tuple[list[Any], str | None, bool]:
@@ -221,6 +245,7 @@ def _fetch_desktop_departures(airport_cfg: dict[str, Any]) -> list[dict[str, Any
             sched_ts = r.get("scheduleTime")
             est_ts = r.get("estimatedTime")
             gate = str(r.get("gate") or "").strip()
+            terminal_raw = str(r.get("terminal") or "").strip()
 
             rows.append(
                 {
@@ -231,7 +256,8 @@ def _fetch_desktop_departures(airport_cfg: dict[str, Any]) -> list[dict[str, Any
                     "dest": dest or "?",
                     "destination_name": r.get("destination") or "",
                     "is_intl": is_intl,
-                    "terminal_raw": str(r.get("terminal") or "").strip(),
+                    "terminal_raw": terminal_raw,
+                    "terminal_key": _normalize_terminal_key(terminal_raw),
                     "gate": gate or None,
                     "schedule_ts": sched_ts,
                     "estimated_ts": est_ts,
@@ -343,17 +369,20 @@ def serve_all() -> FileResponse:
 
 @app.get("/api/gates/{terminal}")
 def gates_feed(terminal: str, airport: str | None = None) -> JSONResponse:
-    term = terminal.lower()
-    if term not in ("dom", "intl"):
+    term = terminal.strip().lower()
+    cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
+    gates_map: dict[str, list[str]] = cfg.get("gates") or {}
+
+    if term not in gates_map:
         raise HTTPException(
-            status_code=400, detail="terminal must be 'dom' or 'intl'"
+            status_code=400,
+            detail=f"Unknown terminal '{term}' for airport {cfg['icao']}",
         )
 
-    cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
     bounds = cfg["bounds"]
     airport_iata = cfg["iata"]
     dom_iata_set = cfg["domestic_iata_set"]
-    pool: list[str] = list((cfg.get("gates") or {}).get(term, []))
+    pool: list[str] = list(gates_map.get(term, []))
 
     flights, warning, stale = _fetch_flights_cached(bounds)
     schedule_rows = _fetch_desktop_departures(cfg)
@@ -381,13 +410,14 @@ def gates_feed(terminal: str, airport: str | None = None) -> JSONResponse:
             skipped["not_fuk_route"] += 1
             continue
 
-        is_intl = _is_intl_flight(orig, dest, dom_iata_set)
-        if term == "intl" and not is_intl and (orig or dest):
-            skipped["wrong_terminal"] += 1
-            continue
-        if term == "dom" and is_intl and (orig or dest):
-            skipped["wrong_terminal"] += 1
-            continue
+        if term in ("dom", "intl"):
+            is_intl = _is_intl_flight(orig, dest, dom_iata_set)
+            if term == "intl" and not is_intl and (orig or dest):
+                skipped["wrong_terminal"] += 1
+                continue
+            if term == "dom" and is_intl and (orig or dest):
+                skipped["wrong_terminal"] += 1
+                continue
 
         if not (alt <= 3500 or gspeed <= 60):
             skipped["alt_or_speed"] += 1
@@ -415,8 +445,12 @@ def gates_feed(terminal: str, airport: str | None = None) -> JSONResponse:
     used_gates: set[str] = set()
 
     for r in schedule_rows:
-        if (term == "intl") != bool(r.get("is_intl")):
+        if term in ("dom", "intl"):
+            if (term == "intl") != bool(r.get("is_intl")):
+                continue
+        elif r.get("terminal_key") and r.get("terminal_key") != term:
             continue
+
         gate = r.get("gate")
         if gate in pool and gate not in used_gates:
             used_gates.add(gate)
@@ -431,7 +465,10 @@ def gates_feed(terminal: str, airport: str | None = None) -> JSONResponse:
             }
 
     rem_pool = [g for g in pool if g not in used_gates]
-    for idx, item in enumerate(nearby[: len(rem_pool)]):
+    nearby_pool = (
+        nearby if term == "cargo" else [n for n in nearby if n["status"] != "occupied" or term != "cargo"]
+    )
+    for idx, item in enumerate(nearby_pool[: len(rem_pool)]):
         gate_id = rem_pool[idx]
         matched = sched_by_flight.get(_norm_flight(item["flight"]))
         assignments[gate_id] = {
@@ -463,13 +500,15 @@ def gates_feed(terminal: str, airport: str | None = None) -> JSONResponse:
 
 @app.get("/api/departures/{terminal}")
 def departures_feed(terminal: str, airport: str | None = None) -> JSONResponse:
-    term = terminal.lower()
-    if term not in ("dom", "intl"):
+    term = terminal.strip().lower()
+    cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
+    gates_map: dict[str, list[str]] = cfg.get("gates") or {}
+    if term not in gates_map:
         raise HTTPException(
-            status_code=400, detail="terminal must be 'dom' or 'intl'"
+            status_code=400,
+            detail=f"Unknown terminal '{term}' for airport {cfg['icao']}",
         )
 
-    cfg = _load_airport_config(airport or DEFAULT_AIRPORT_ICAO)
     airport_iata = cfg["iata"]
 
     flights, warning, stale = _fetch_flights_cached(cfg["bounds"])
@@ -503,7 +542,10 @@ def departures_feed(terminal: str, airport: str | None = None) -> JSONResponse:
 
     departures: list[dict[str, Any]] = []
     for r in schedule_rows:
-        if (term == "intl") != bool(r.get("is_intl")):
+        if term in ("dom", "intl"):
+            if (term == "intl") != bool(r.get("is_intl")):
+                continue
+        elif r.get("terminal_key") and r.get("terminal_key") != term:
             continue
         row = dict(r)
         radar = radar_by_key.get(r["flight_key"])
