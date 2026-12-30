@@ -255,6 +255,15 @@
 
   <script>
     const FILTER_KEYS = ["OCC", "ARR", "DEP", "CHG", "OPEN"];
+    const TERMINAL_LABELS = {
+      dom: "DOMESTIC",
+      intl: "INTERNATIONAL",
+      t1: "TERMINAL 1",
+      t2: "TERMINAL 2",
+      t3: "TERMINAL 3",
+      cargo: "CARGO",
+    };
+
     const params = new URLSearchParams(location.search);
     let currentAirport = (params.get("airport") || "RJFF").toUpperCase();
 
@@ -271,10 +280,7 @@
     };
 
     let activeFilters = new Set(); // 空 = ALL
-    let apiData = {
-      dom: { assignments: {}, stale: false },
-      intl: { assignments: {}, stale: false }
-    };
+    let apiData = {};
 
     function escapeHtml(str) {
       return String(str ?? "")
@@ -282,6 +288,20 @@
         .replaceAll("<", "&lt;")
         .replaceAll(">", "&gt;")
         .replaceAll('"', "&quot;");
+    }
+
+    function terminalTitle(key) {
+      const k = String(key || "").toLowerCase();
+      return TERMINAL_LABELS[k] || k.toUpperCase();
+    }
+
+    function getTerminalKeys() {
+      const gates = metaState.airport && metaState.airport.gates;
+      if (gates && typeof gates === "object") {
+        const keys = Object.keys(gates);
+        if (keys.length) return keys;
+      }
+      return ["dom", "intl"];
     }
 
     function isChanged(g) {
@@ -301,17 +321,28 @@
     function parseFlightCode(flight) {
       const clean = String(flight || "").replaceAll(" ", "").trim().toUpperCase();
       if (!clean) return { raw: "", carrier: "", number: "", airlineName: "", formatted: "OPEN" };
-      const match = clean.match(/^([A-Z0-9]{2})(\d+[A-Z]?)$/);
-      if (!match) return { raw: clean, carrier: "", number: "", airlineName: "", formatted: clean };
-      const [, carrier, number] = match;
-      const airlineName = metaState.airlines[carrier] || "";
-      return {
-        raw: clean,
-        carrier,
-        number,
-        airlineName,
-        formatted: airlineName ? `${airlineName} ${number}` : clean,
-      };
+
+      const m3 = clean.match(/^([A-Z]{3})(\d+[A-Z]?)$/);
+      if (m3 && metaState.airlines[m3[1]]) {
+        const [, carrier, number] = m3;
+        const airlineName = metaState.airlines[carrier];
+        return { raw: clean, carrier, number, airlineName, formatted: `${airlineName} ${number}` };
+      }
+
+      const m2 = clean.match(/^([A-Z0-9]{2})(\d+[A-Z]?)$/);
+      if (m2) {
+        const [, carrier, number] = m2;
+        const airlineName = metaState.airlines[carrier] || "";
+        return {
+          raw: clean,
+          carrier,
+          number,
+          airlineName,
+          formatted: airlineName ? `${airlineName} ${number}` : clean,
+        };
+      }
+
+      return { raw: clean, carrier: "", number: "", airlineName: "", formatted: clean };
     }
 
     function formatAirport(code) {
@@ -348,8 +379,8 @@
 
     function getMergedGates() {
       const merged = {};
-      const gates = metaState.airport.gates || { dom: [], intl: [] };
-      for (const term of ["dom", "intl"]) {
+      const gates = metaState.airport.gates || {};
+      for (const term of getTerminalKeys()) {
         const pool = gates[term] || [];
         const assigns = (apiData[term] && apiData[term].assignments) || {};
         for (const id of pool) {
@@ -433,11 +464,12 @@
 
       const merged = getMergedGates();
       const apronBox = document.getElementById("apronBox");
-      const gatesByTerm = metaState.airport.gates || { dom: [], intl: [] };
-      const sections = [
-        { term: "dom", title: "DOMESTIC", ids: gatesByTerm.dom || [] },
-        { term: "intl", title: "INTERNATIONAL", ids: gatesByTerm.intl || [] },
-      ];
+      const gatesByTerm = metaState.airport.gates || {};
+      const sections = getTerminalKeys().map(term => ({
+        term,
+        title: terminalTitle(term),
+        ids: gatesByTerm[term] || [],
+      }));
 
       const isAll = activeFilters.size === 0;
       const filterSummary = isAll ? "ALL" : Array.from(activeFilters).join(" / ");
@@ -474,13 +506,14 @@
 
         return `
           <div class="terminal-section">
-            <div class="terminal-label"><span>${sec.title}</span><span>${countText}</span></div>
+            <div class="terminal-label"><span>${escapeHtml(sec.title)}</span><span>${countText}</span></div>
             ${gridHtml}
           </div>
         `;
       }).join("");
 
-      const anyStale = (apiData.dom && apiData.dom.stale) || (apiData.intl && apiData.intl.stale);
+      const termKeys = getTerminalKeys();
+      const anyStale = termKeys.some(t => apiData[t] && apiData[t].stale);
       const statusPill = document.getElementById("feedStatus");
       statusPill.textContent = anyStale ? "API: CACHED" : "API: LIVE";
       statusPill.className = anyStale ? "pill warn" : "pill";
@@ -515,14 +548,11 @@
       document.getElementById("feedStatus").textContent = "LOADING...";
       await loadAirports();
       await loadMeta();
-      apiData = {
-        dom: { assignments: {}, stale: false },
-        intl: { assignments: {}, stale: false }
-      };
-      for (const term of ["dom", "intl"]) {
+      apiData = {};
+      for (const term of getTerminalKeys()) {
         try {
           const q = new URLSearchParams({ airport: currentAirport });
-          const res = await fetch(`/api/gates/${term}?${q.toString()}`, { cache: "no-store" });
+          const res = await fetch(`/api/gates/${encodeURIComponent(term)}?${q.toString()}`, { cache: "no-store" });
           if (res.ok) apiData[term] = await res.json();
         } catch (_) {}
       }
